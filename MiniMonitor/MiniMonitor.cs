@@ -98,7 +98,7 @@ public class MiniMonitor : Form
 
     // 任务栏布局预留：把应用区和通知图标整体左移，在时钟左侧空出一条真正属于挂件的槽位。
     // 这样挂件不是盖在通知图标上，而是任务栏自己让出的位置。
-    const int ReserveW = 140;        // 状态版宽度：内存环 + 内存用量 + 上下行 + CPU/GPU
+    const int ReserveW = 128;        // 状态版宽度：内存图形条 + 上下行 + CPU/GPU
     bool reserveReady;
     bool reserveCaptured;           // 基线只抓一次，绝不能在已经左移过的布局上再抓一次
     IntPtr rsTray, rsNotify, rsClock, rsButton, rsSysPager, rsInput, rsTrayButton, rsShowDesktop, rsReBar, rsTaskSw, rsTaskList;
@@ -751,7 +751,7 @@ public class MiniMonitor : Form
     bool ApplyReserveLayout(int barH)
     {
         if (!reserveReady) return false;
-        int shift = ReserveW + 6;                       // 通知区左移量：140 槽 + 2px 间隙 + 4px 时钟间隙
+        int shift = ReserveW + 6;                       // 通知区左移量：128 槽 + 2px 间隙 + 4px 时钟间隙
         int newNotifyLeft = rsNotifyRect.L - shift;    // 通知区整体左移后的左边界
         int taskRight = newNotifyLeft;                 // 任务栏应用区到通知区左边为止
         int taskLeft = rsTaskSwRect.L;
@@ -873,7 +873,7 @@ public class MiniMonitor : Form
                     if (reserveReady && (ReserveLayoutMatches() || ApplyReserveLayout(barH)))
                     {
                         w = ReserveW;
-                        rightEdge = rsClockRect.L - 4;      // 槽位右边缘贴时钟左边，槽宽固定 140
+                        rightEdge = rsClockRect.L - 4;      // 槽位右边缘贴时钟左边，槽宽固定 128
                     }
                     else
                     {
@@ -1856,41 +1856,95 @@ public class MiniMonitor : Form
         }
     }
 
-    // 140×40 状态版：左侧内存环，右侧三行——内存用量 / 上下行 / CPU·GPU 占用与温度
+    // 128×40 状态版：顶部内存图形条，中部上下行，底部 CPU/GPU。
+    // 内存只画图，不写用量文字；进度条随实际占用平滑变化。
     bool DrawCompactStatus(Graphics g, int cw, int hh)
     {
-        if (cw < 128) return false;
+        if (cw < 120) return false;
 
-        float cx = 18.5f, cy = hh / 2f, r = 13f;
-        int shownInt = (int)Math.Round(shownPct);
-        DrawRingCached(g, shownInt, cx, cy, r);
-        DrawText(g, shownInt.ToString() + "%", FontBold(5.6f), fgMain, cx - 15, cy - 7, 30, 14, ContentAlignment.MiddleCenter);
-
-        using (Pen sep = new Pen(barLight ? Color.FromArgb(38, 0, 0, 0) : Color.FromArgb(44, 244, 183, 64), 1f))
-            g.DrawLine(sep, 36, 6, 36, hh - 6);
-
-        int x = 39, right = cw - 2;
-        // 第一行：内存用量
-        DrawText(g, "内存", FontBold(5.6f), Color.FromArgb(150, fgSub), x, 0, 18, 12, ContentAlignment.MiddleLeft);
-        DrawText(g, MemUsedText(), FontBold(6.5f), fgMain, x + 18, 0, right - x - 18, 12, ContentAlignment.MiddleLeft);
+        int right = cw - 2;
+        DrawMemoryBar(g, cw);
 
         // 第二行：上传 / 下载
-        DrawArrow(g, x, 17, true, upColor);
-        DrawText(g, SpeedShort(txRate), FontBold(6f), fgMain, x + 7, 12, 38, 11, ContentAlignment.MiddleLeft);
-        float dx = x + 51;
-        DrawArrow(g, dx, 17, false, downColor);
-        DrawText(g, SpeedShort(rxRate), FontBold(6f), fgMain, dx + 7, 12, right - (int)dx - 7, 11, ContentAlignment.MiddleLeft);
+        DrawArrow(g, 4, 19, true, upColor);
+        DrawText(g, SpeedShort(txRate), FontBold(6.2f), fgMain, 11, 14, 47, 11, ContentAlignment.MiddleLeft);
+        float dx = 61;
+        DrawArrow(g, dx, 19, false, downColor);
+        DrawText(g, SpeedShort(rxRate), FontBold(6.2f), fgMain, dx + 7, 14, right - (int)dx - 7, 11, ContentAlignment.MiddleLeft);
 
         // 第三行：CPU / GPU 占用 + 温度
-        int y = 26, mid = x + (right - x) / 2 + 1;
-        DrawText(g, "C", FontBold(5.8f), Color.FromArgb(150, fgSub), x, y, 7, 11, ContentAlignment.MiddleLeft);
-        DrawText(g, PctText(cpuPct), FontBold(5.8f), PctColor(cpuPct), x + 7, y, 24, 11, ContentAlignment.MiddleLeft);
-        DrawText(g, TempText(cpuTemp), FontBold(5.9f), cpuTemp < 0 ? fgSub : TempColor(cpuTemp), x + 31, y, 19, 11, ContentAlignment.MiddleLeft);
+        int y = 27, mid = 66;
+        DrawText(g, "C", FontBold(6f), Color.FromArgb(150, fgSub), 4, y, 7, 11, ContentAlignment.MiddleLeft);
+        DrawText(g, PctText(cpuPct), FontBold(6f), PctColor(cpuPct), 11, y, 23, 11, ContentAlignment.MiddleLeft);
+        DrawText(g, TempText(cpuTemp), FontBold(6f), cpuTemp < 0 ? fgSub : TempColor(cpuTemp), 35, y, 20, 11, ContentAlignment.MiddleLeft);
 
-        DrawText(g, "G", FontBold(5.8f), Color.FromArgb(150, fgSub), mid, y, 7, 11, ContentAlignment.MiddleLeft);
-        DrawText(g, PctText(gpuUtil), FontBold(5.8f), gpuUtil < 0 ? fgSub : PctColor(gpuUtil), mid + 7, y, 22, 11, ContentAlignment.MiddleLeft);
-        DrawText(g, TempText(gpuTemp), FontBold(5.9f), gpuTemp < 0 ? fgSub : TempColor(gpuTemp), mid + 29, y, right - mid - 29, 11, ContentAlignment.MiddleLeft);
+        DrawText(g, "G", FontBold(6f), Color.FromArgb(150, fgSub), mid, y, 7, 11, ContentAlignment.MiddleLeft);
+        DrawText(g, PctText(gpuUtil), FontBold(6f), gpuUtil < 0 ? fgSub : PctColor(gpuUtil), mid + 7, y, 23, 11, ContentAlignment.MiddleLeft);
+        DrawText(g, TempText(gpuTemp), FontBold(6f), gpuTemp < 0 ? fgSub : TempColor(gpuTemp), mid + 31, y, right - mid - 31, 11, ContentAlignment.MiddleLeft);
         return true;
+    }
+
+    // 内存用量只画图形：左侧窄芯片轮廓 + 右侧平直进度条，填充长度就是占用比例。
+    void DrawMemoryBar(Graphics g, int cw)
+    {
+        int ix = 4, iy = 7, iw = 10, ih = 7;
+        using (Pen p = new Pen(Color.FromArgb(155, fgSub), 1f))
+        {
+            g.DrawRectangle(p, ix, iy, iw - 1, ih - 1);
+            for (int i = 0; i < 3; i++)
+            {
+                int px = ix + 2 + i * 3;
+                g.DrawLine(p, px, iy - 2, px, iy);
+                g.DrawLine(p, px, iy + ih - 1, px, iy + ih + 1);
+            }
+        }
+
+        int x = 18, y = 6, w = cw - 20, h = 8;
+        using (GraphicsPath track = BarPath(x, y, w, h, 4))
+        {
+            using (SolidBrush b = new SolidBrush(barLight ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(30, 255, 255, 255)))
+                g.FillPath(b, track);
+        }
+
+        float pct = Math.Max(0, Math.Min(100, (float)shownPct));
+        int fillW = (int)Math.Round(w * pct / 100f);
+        if (fillW > 0)
+        {
+            Color c = MemColor(pct);
+            using (GraphicsPath fill = BarPath(x, y, Math.Max(2, fillW), h, 4))
+            {
+                using (LinearGradientBrush b = new LinearGradientBrush(
+                    new Rectangle(x, y, Math.Max(2, fillW), h),
+                    Lerp(c, Color.White, 0.22), Lerp(c, Color.Black, 0.12), 90f))
+                    g.FillPath(b, fill);
+            }
+            if (fillW > 3)
+                using (Pen tip = new Pen(Lerp(c, Color.White, 0.55), 1f))
+                    g.DrawLine(tip, x + fillW - 1, y + 1, x + fillW - 1, y + h - 2);
+        }
+
+        // 25 / 50 / 75 三道暗刻线，让长条能直接读出大致比例
+        using (Pen tick = new Pen(barLight ? Color.FromArgb(42, 0, 0, 0) : Color.FromArgb(50, 0, 0, 0), 1f))
+        {
+            for (int i = 1; i <= 3; i++)
+            {
+                int tx = x + (int)Math.Round(w * i / 4f);
+                g.DrawLine(tick, tx, y + 1, tx, y + h - 2);
+            }
+        }
+    }
+
+    static GraphicsPath BarPath(int x, int y, int w, int h, int r)
+    {
+        GraphicsPath p = new GraphicsPath();
+        if (w <= 0 || h <= 0) return p;
+        int d = Math.Min(r * 2, Math.Min(w, h));
+        p.AddArc(x, y, d, d, 180, 90);
+        p.AddArc(x + w - d, y, d, d, 270, 90);
+        p.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+        p.AddArc(x, y + h - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
     }
 
     string MemUsedText()
