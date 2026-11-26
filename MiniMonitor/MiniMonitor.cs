@@ -98,7 +98,7 @@ public class MiniMonitor : Form
 
     // 任务栏布局预留：把应用区和通知图标整体左移，在时钟左侧空出一条真正属于挂件的槽位。
     // 这样挂件不是盖在通知图标上，而是任务栏自己让出的位置。
-    const int ReserveW = 90;         // 紧凑版宽度；赛博时钟左侧只留 90px 槽
+    const int ReserveW = 140;        // 状态版宽度：内存环 + 内存用量 + 上下行 + CPU/GPU
     bool reserveReady;
     bool reserveCaptured;           // 基线只抓一次，绝不能在已经左移过的布局上再抓一次
     IntPtr rsTray, rsNotify, rsClock, rsButton, rsSysPager, rsInput, rsTrayButton, rsShowDesktop, rsReBar, rsTaskSw, rsTaskList;
@@ -149,7 +149,7 @@ public class MiniMonitor : Form
 
     // 程序自己的版本号：这是唯一的版本来源，启动时写进同目录 MiniMonitor.config 的 appSettings。
     // 外部程序（WinTune 等）读那个配置文件就能拿到这里的真实版本，升级本程序只需改这一行再编译。
-    public const string AppVersion = "1.6.18";
+    public const string AppVersion = "1.6.19";
 
     /// <summary>把 AppVersion / 构建日期写进 exe 同目录的 MiniMonitor.config（appSettings 段）。
     /// 写不进去（例如装在 Program Files 无写权限）就静默跳过，配置里保留打包时的值。</summary>
@@ -250,9 +250,10 @@ public class MiniMonitor : Form
         try
         {
             tip.SetToolTip(this,
-                "内存 " + (int)Math.Round(memPct) + "%（可用 " + (memAvail / 1073741824.0).ToString("0.0") + "/" + (memTotal / 1073741824.0).ToString("0.0") + " GB）\n" +
+                "内存 " + (int)Math.Round(memPct) + "%　用量 " + MemUsedText() + "\n" +
+                "上传 " + Speed(txRate) + "　下载 " + Speed(rxRate) + "\n" +
                 "CPU " + (int)Math.Round(cpuPct) + "%　温度 " + (cpuTemp < 0 ? "--" : ((int)cpuTemp).ToString()) + "℃\n" +
-                "GPU " + (gpuTemp < 0 ? "--" : ((int)gpuTemp).ToString()) + "℃　负载 " + (gpuUtil < 0 ? "--" : ((int)gpuUtil).ToString()) + "%\n" +
+                "GPU " + (gpuUtil < 0 ? "--" : ((int)gpuUtil).ToString()) + "%　温度 " + (gpuTemp < 0 ? "--" : ((int)gpuTemp).ToString()) + "℃\n" +
                 "双击圆环清理内存 · 右键菜单");
         }
         catch { }
@@ -743,7 +744,7 @@ public class MiniMonitor : Form
     bool ApplyReserveLayout(int barH)
     {
         if (!reserveReady) return false;
-        int shift = ReserveW + 6;                       // 图标右移量：90 槽 + 2px 间隙 + 4px 时钟间隙
+        int shift = ReserveW + 6;                       // 通知区左移量：140 槽 + 2px 间隙 + 4px 时钟间隙
         int newNotifyLeft = rsNotifyRect.L - shift;    // 通知区整体左移后的左边界
         int taskRight = newNotifyLeft;                 // 任务栏应用区到通知区左边为止
         int taskLeft = rsTaskSwRect.L;
@@ -864,7 +865,7 @@ public class MiniMonitor : Form
                     if (reserveReady && (ReserveLayoutMatches() || ApplyReserveLayout(barH)))
                     {
                         w = ReserveW;
-                        rightEdge = rsClockRect.L - 4;      // 槽位右边缘贴时钟左边，槽宽固定 90
+                        rightEdge = rsClockRect.L - 4;      // 槽位右边缘贴时钟左边，槽宽固定 140
                     }
                     else
                     {
@@ -1805,9 +1806,11 @@ public class MiniMonitor : Form
         DrawText(g, (gpuUtil < 0 ? "--" : ((int)gpuUtil).ToString()) + "%", FontBold(7f), gpuUtil < 0 ? fgSub : PctColor(gpuUtil), 178, 19, 30, 16, ContentAlignment.MiddleLeft);
     }
 
-    // 缩窄后只保留最核心的内存环 + CPU/GPU 温度与占用；宽一点就并排，窄就上下两行
+    // 缩窄后：宽度够就排三行完整状态；不够再退回只显示内存环 + CPU/GPU。
     void DrawCompact(Graphics g, int cw, int hh)
     {
+        if (DrawCompactStatus(g, cw, hh)) return;
+
         float cx = 18f, cy = hh / 2f, r = 12.5f;
         int shownInt = (int)Math.Round(shownPct);
         DrawRingCached(g, shownInt, cx, cy, r);
@@ -1827,6 +1830,73 @@ public class MiniMonitor : Form
             DrawCompactRow(g, x, area, 1, "C", cpuTemp, cpuPct);
             DrawCompactRow(g, x, area, hh / 2 + 1, "G", gpuTemp, gpuUtil);
         }
+    }
+
+    // 140×40 状态版：左侧内存环，右侧三行——内存用量 / 上下行 / CPU·GPU 占用与温度
+    bool DrawCompactStatus(Graphics g, int cw, int hh)
+    {
+        if (cw < 128) return false;
+
+        float cx = 18.5f, cy = hh / 2f, r = 13f;
+        int shownInt = (int)Math.Round(shownPct);
+        DrawRingCached(g, shownInt, cx, cy, r);
+        DrawText(g, shownInt.ToString() + "%", FontBold(5.6f), fgMain, cx - 15, cy - 7, 30, 14, ContentAlignment.MiddleCenter);
+
+        using (Pen sep = new Pen(barLight ? Color.FromArgb(38, 0, 0, 0) : Color.FromArgb(44, 244, 183, 64), 1f))
+            g.DrawLine(sep, 36, 6, 36, hh - 6);
+
+        int x = 39, right = cw - 2;
+        // 第一行：内存用量
+        DrawText(g, "内存", FontBold(5.6f), Color.FromArgb(150, fgSub), x, 0, 18, 12, ContentAlignment.MiddleLeft);
+        DrawText(g, MemUsedText(), FontBold(6.5f), fgMain, x + 18, 0, right - x - 18, 12, ContentAlignment.MiddleLeft);
+
+        // 第二行：上传 / 下载
+        DrawArrow(g, x, 17, true, upColor);
+        DrawText(g, SpeedShort(txRate), FontBold(6f), fgMain, x + 7, 12, 38, 11, ContentAlignment.MiddleLeft);
+        float dx = x + 51;
+        DrawArrow(g, dx, 17, false, downColor);
+        DrawText(g, SpeedShort(rxRate), FontBold(6f), fgMain, dx + 7, 12, right - (int)dx - 7, 11, ContentAlignment.MiddleLeft);
+
+        // 第三行：CPU / GPU 占用 + 温度
+        int y = 26, mid = x + (right - x) / 2 + 1;
+        DrawText(g, "C", FontBold(5.8f), Color.FromArgb(150, fgSub), x, y, 7, 11, ContentAlignment.MiddleLeft);
+        DrawText(g, PctText(cpuPct), FontBold(5.8f), PctColor(cpuPct), x + 7, y, 24, 11, ContentAlignment.MiddleLeft);
+        DrawText(g, TempText(cpuTemp), FontBold(5.9f), cpuTemp < 0 ? fgSub : TempColor(cpuTemp), x + 31, y, 19, 11, ContentAlignment.MiddleLeft);
+
+        DrawText(g, "G", FontBold(5.8f), Color.FromArgb(150, fgSub), mid, y, 7, 11, ContentAlignment.MiddleLeft);
+        DrawText(g, PctText(gpuUtil), FontBold(5.8f), gpuUtil < 0 ? fgSub : PctColor(gpuUtil), mid + 7, y, 22, 11, ContentAlignment.MiddleLeft);
+        DrawText(g, TempText(gpuTemp), FontBold(5.9f), gpuTemp < 0 ? fgSub : TempColor(gpuTemp), mid + 29, y, right - mid - 29, 11, ContentAlignment.MiddleLeft);
+        return true;
+    }
+
+    string MemUsedText()
+    {
+        if (memTotal == 0) return "--";
+        double used = (memTotal - memAvail) / 1073741824.0;
+        double total = memTotal / 1073741824.0;
+        string t = total >= 10 ? ((int)Math.Round(total)).ToString() : total.ToString("0.0");
+        return used.ToString("0.0") + "/" + t + "G";
+    }
+
+    string PctText(double pct)
+    {
+        return pct < 0 ? "--" : ((int)Math.Round(pct)).ToString() + "%";
+    }
+
+    string TempText(double temp)
+    {
+        return temp < 0 ? "--" : ((int)Math.Round(temp)).ToString() + "°";
+    }
+
+    string SpeedShort(double bps)
+    {
+        if (bps >= 1048576) return (bps / 1048576.0).ToString("0.0") + "M/s";
+        if (bps >= 1024)
+        {
+            double kb = bps / 1024.0;
+            return (kb >= 100 ? ((int)Math.Round(kb)).ToString() : kb.ToString("0.0")) + "K/s";
+        }
+        return ((int)bps).ToString() + "B/s";
     }
 
     void DrawCompactColumn(Graphics g, int x, int w, string label, double temp, double pct)
