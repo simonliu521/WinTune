@@ -91,6 +91,8 @@ public class MiniMonitor : Form
 
     string lastKey;
     Bitmap ringBmp; int ringBmpPct = -1; bool firstDock = true;
+    bool dockAttemptFailed;          // SetParent 被任务栏拒绝后不再每 2 秒重试，避免整条挂件反复下沉/回顶
+    IntPtr dockTrayHandle = IntPtr.Zero;
     int dockCount;
 
     NetworkInterface[] nics;
@@ -136,7 +138,7 @@ public class MiniMonitor : Form
 
     // 程序自己的版本号：这是唯一的版本来源，启动时写进同目录 MiniMonitor.config 的 appSettings。
     // 外部程序（WinTune 等）读那个配置文件就能拿到这里的真实版本，升级本程序只需改这一行再编译。
-    public const string AppVersion = "1.6.14";
+    public const string AppVersion = "1.6.16";
 
     /// <summary>把 AppVersion / 构建日期写进 exe 同目录的 MiniMonitor.config（appSettings 段）。
     /// 写不进去（例如装在 Program Files 无写权限）就静默跳过，配置里保留打包时的值。</summary>
@@ -275,12 +277,12 @@ public class MiniMonitor : Form
         DockToTaskbar();
 
         tick.Interval = 1000;
-        tick.Tick += delegate { Sample(); if ((tickN++ % 2) == 0) SampleTaskbarColor(); EnsureAgent(); MarkDirty(); };
+        tick.Tick += delegate { Sample(); if ((tickN++ % 2) == 0) SampleTaskbarColor(); EnsureAgent(); EnsureTopMost(); MarkDirty(); };
         tick.Start();
         DependencyCheck();
 
         anim.Interval = 125;
-        anim.Tick += delegate { Animate(); };
+        anim.Tick += delegate { EnsureTopMost(); Animate(); };
         anim.Start();
 
         dockTick.Interval = 2000;
@@ -673,6 +675,14 @@ public class MiniMonitor : Form
         {
             IntPtr tray = FindWindow("Shell_TrayWnd", null);
             if (tray == IntPtr.Zero) { dockedToTray = false; return; }
+            // 任务栏被 Explorer 重建后换到新句柄，此时才允许重新尝试一次挂接
+            if (tray != dockTrayHandle)
+            {
+                dockTrayHandle = tray;
+                dockAttemptFailed = false;
+                dockedToTray = false;
+                firstDock = true;
+            }
             RECT rt;
             if (!GetWindowRect(tray, out rt)) return;
             int barH = rt.B - rt.T;
@@ -693,7 +703,7 @@ public class MiniMonitor : Form
             // 真正挂成任务栏的子窗口：任务栏隐藏、移动、改宽度时自动跟随。
             // 注意：管理员权限进程会被跨完整性检查拒绝（SetParent 失败且会破坏窗口），
             // 所以只有在普通权限运行时才尝试，管理员模式一律用覆盖式定位。
-            if (!Elevated && (!dockedToTray || GetParent(Handle) != tray))
+            if (!Elevated && !dockAttemptFailed && (!dockedToTray || GetParent(Handle) != tray))
             {
                 // 必须先真正显示，再清掉置顶位、补上 WS_CHILD，否则 SetParent 不生效
                 if (!Visible) Show();
@@ -712,10 +722,14 @@ public class MiniMonitor : Form
                 }
                 else
                 {
-                    // 失败：清掉 WS_CHILD、还原尺寸位置，退回覆盖式定位
+                    // 失败：清掉 WS_CHILD、还原尺寸位置，退回覆盖式定位。
+                    // 任务栏拒绝过一次后本会话不再重试，否则每 2 秒都会先掉顶再回顶，整条挂件会闪。
+                    dockAttemptFailed = true;
                     SetWindowLongPtr(Handle, -16, new IntPtr(st & ~0x40000000L));
                     Size = new Size(w, h);
                     SetWindowPos(Handle, IntPtr.Zero, 0, 0, w, h, 0x0004 | 0x0010);
+                    TopMost = true;
+                    if (!Visible) Show();
                     Log("dock: attach failed, fallback overlay err=" + GetLastError());
                 }
             }
@@ -796,11 +810,23 @@ public class MiniMonitor : Form
     void ApplyBarTheme(Color c)
     {
         float lum = (299f * c.R + 587f * c.G + 114f * c.B) / 255000f;
+        bool lightChanged = false;
         if (themeReady)
         {
-            if (Math.Abs(c.R - barBase.R) + Math.Abs(c.G - barBase.G) + Math.Abs(c.B - barBase.B) < 6) return;
+            int diff = Math.Abs(c.R - barBase.R) + Math.Abs(c.G - barBase.G) + Math.Abs(c.B - barBase.B);
+            if (diff < 20) return;                  // 鼠标悬停/点击任务栏带来的轻微取色抖动，直接忽略
+            bool wasLight = barLight;
             if (barLight) { if (lum < 0.47f) barLight = false; }
             else { if (lum > 0.53f) barLight = true; }
+            lightChanged = wasLight != barLight;
+            if (!lightChanged)
+            {
+                // 深浅主题没变，只是底色变了：只换底色，圆环位图继续复用，内存环不会闪
+                barBase = c;
+                BackColor = c;
+                Invalidate();
+                return;
+            }
         }
         else barLight = lum > 0.52f;
 
@@ -828,19 +854,20 @@ public class MiniMonitor : Form
             ringRed = RingRed;
         }
         BackColor = c;
-        ringBmpPct = -1;
+        if (!themeReady || lightChanged) ringBmpPct = -1;   // 只有深/浅主题切换才需要重画圆环
         themeReady = true;
         Invalidate();
     }
 
     void EnsureTopMost()
     {
+        if (dockedToTray) return;   // 已经是任务栏子窗口，不参与顶层置顶
         try
         {
-            // 已被别人盖住时才重排一次 z 序；本来就压在最上就不动，避免无谓刷新
+            // 只要挂件区域被任务栏或别的窗口盖住，就立刻重新放到置顶层。
+            // 直接 HWND_TOPMOST，不再先降到 NOTOPMOST，避免重排过程中闪一下。
             POINT p; p.X = Location.X + 30; p.Y = Location.Y + 20;
             if (WindowFromPoint(p) == Handle) return;
-            SetWindowPos(Handle, new IntPtr(-2), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
         catch { }
@@ -1502,6 +1529,10 @@ public class MiniMonitor : Form
         {
             ShowWidgetMenu(PointToClient(Cursor.Position));
             return;
+        }
+        else if (m.Msg == 0x001C || m.Msg == 0x0006)   // WM_ACTIVATEAPP / WM_ACTIVATE：点任务栏后立刻把挂件抢回置顶层
+        {
+            try { BeginInvoke((MethodInvoker)delegate { EnsureTopMost(); }); } catch { }
         }
         base.WndProc(ref m);
     }
