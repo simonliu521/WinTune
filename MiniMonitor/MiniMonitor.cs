@@ -149,7 +149,7 @@ public class MiniMonitor : Form
 
     // 程序自己的版本号：这是唯一的版本来源，启动时写进同目录 MiniMonitor.config 的 appSettings。
     // 外部程序（WinTune 等）读那个配置文件就能拿到这里的真实版本，升级本程序只需改这一行再编译。
-    public const string AppVersion = "1.6.19";
+    public const string AppVersion = "1.6.20";
 
     /// <summary>把 AppVersion / 构建日期写进 exe 同目录的 MiniMonitor.config（appSettings 段）。
     /// 写不进去（例如装在 Program Files 无写权限）就静默跳过，配置里保留打包时的值。</summary>
@@ -1655,13 +1655,13 @@ public class MiniMonitor : Form
             (int)(a.B + (b.B - a.B) * t));
     }
 
-    //  内存：≤55 绿 / 55~65 过渡 / 66~75 黄 / 76~85 过渡 / ≥85 红
+    //  内存：≤60 绿 / 60~64 绿到黄过渡 / 65~80 黄 / 80~84 黄到红过渡 / ≥85 红
     Color MemColor(double v)
     {
-        if (v <= 55) return ringGreen;
-        if (v <= 65) return Lerp(ringGreen, ringYellow, (v - 55) / 10.0);
-        if (v <= 75) return ringYellow;
-        if (v <= 85) return Lerp(ringYellow, ringRed, (v - 75) / 10.0);
+        if (v <= 60) return ringGreen;
+        if (v <= 64) return Lerp(ringGreen, ringYellow, (v - 60) / 4.0);
+        if (v <= 80) return ringYellow;
+        if (v <= 84) return Lerp(ringYellow, ringRed, (v - 80) / 4.0);
         return ringRed;
     }
 
@@ -1856,81 +1856,88 @@ public class MiniMonitor : Form
         }
     }
 
-    // 128×40 状态版：顶部内存图形条，中部上下行，底部 CPU/GPU。
-    // 内存只画图，不写用量文字；进度条随实际占用平滑变化。
+    // 128×40 状态版：左侧竖向内存柱（柱内直接写占用百分比），右侧 2×2 数据。
+    // 上传/下载上下两行；CPU/GPU 也上下两行，字号放大到能直接看清。
     bool DrawCompactStatus(Graphics g, int cw, int hh)
     {
         if (cw < 120) return false;
 
-        int right = cw - 2;
-        DrawMemoryBar(g, cw);
+        DrawMemoryColumn(g, cw);
 
-        // 第二行：上传 / 下载
-        DrawArrow(g, 4, 19, true, upColor);
-        DrawText(g, SpeedShort(txRate), FontBold(6.2f), fgMain, 11, 14, 47, 11, ContentAlignment.MiddleLeft);
-        float dx = 61;
-        DrawArrow(g, dx, 19, false, downColor);
-        DrawText(g, SpeedShort(rxRate), FontBold(6.2f), fgMain, dx + 7, 14, right - (int)dx - 7, 11, ContentAlignment.MiddleLeft);
+        int right = cw - 1;
+        int x = 25;
+        int cpuX = 76;
 
-        // 第三行：CPU / GPU 占用 + 温度
-        int y = 27, mid = 66;
-        DrawText(g, "C", FontBold(6f), Color.FromArgb(150, fgSub), 4, y, 7, 11, ContentAlignment.MiddleLeft);
-        DrawText(g, PctText(cpuPct), FontBold(6f), PctColor(cpuPct), 11, y, 23, 11, ContentAlignment.MiddleLeft);
-        DrawText(g, TempText(cpuTemp), FontBold(6f), cpuTemp < 0 ? fgSub : TempColor(cpuTemp), 35, y, 20, 11, ContentAlignment.MiddleLeft);
+        // 上传在上、下载在下
+        DrawArrow(g, x + 1, 9, true, upColor);
+        DrawText(g, SpeedShort(txRate), FontBold(6.8f), fgMain, x + 9, 2, 42, 14, ContentAlignment.MiddleLeft);
+        DrawArrow(g, x + 1, 27, false, downColor);
+        DrawText(g, SpeedShort(rxRate), FontBold(6.8f), fgMain, x + 9, 20, 42, 14, ContentAlignment.MiddleLeft);
 
-        DrawText(g, "G", FontBold(6f), Color.FromArgb(150, fgSub), mid, y, 7, 11, ContentAlignment.MiddleLeft);
-        DrawText(g, PctText(gpuUtil), FontBold(6f), gpuUtil < 0 ? fgSub : PctColor(gpuUtil), mid + 7, y, 23, 11, ContentAlignment.MiddleLeft);
-        DrawText(g, TempText(gpuTemp), FontBold(6f), gpuTemp < 0 ? fgSub : TempColor(gpuTemp), mid + 31, y, right - mid - 31, 11, ContentAlignment.MiddleLeft);
+        // CPU 在上、GPU 在下
+        DrawCpuBlock(g, cpuX, 2, right, "C", cpuPct, cpuTemp);
+        DrawCpuBlock(g, cpuX, 20, right, "G", gpuUtil, gpuTemp);
         return true;
     }
 
-    // 内存用量只画图形：左侧窄芯片轮廓 + 右侧平直进度条，填充长度就是占用比例。
-    void DrawMemoryBar(Graphics g, int cw)
+    void DrawCpuBlock(Graphics g, int x, int y, int right, string label, double pct, double temp)
     {
-        int ix = 4, iy = 7, iw = 10, ih = 7;
-        using (Pen p = new Pen(Color.FromArgb(155, fgSub), 1f))
-        {
-            g.DrawRectangle(p, ix, iy, iw - 1, ih - 1);
-            for (int i = 0; i < 3; i++)
-            {
-                int px = ix + 2 + i * 3;
-                g.DrawLine(p, px, iy - 2, px, iy);
-                g.DrawLine(p, px, iy + ih - 1, px, iy + ih + 1);
-            }
-        }
+        DrawText(g, label, FontBold(6.0f), Color.FromArgb(150, fgSub), x, y, 9, 14, ContentAlignment.MiddleLeft);
+        DrawText(g, PctText(pct), FontBold(6.8f), pct < 0 ? fgSub : PctColor(pct), x + 9, y, 24, 14, ContentAlignment.MiddleLeft);
+        DrawText(g, TempText(temp), FontBold(6.2f), temp < 0 ? fgSub : TempColor(temp), x + 33, y, right - (x + 33), 14, ContentAlignment.MiddleLeft);
+    }
 
-        int x = 18, y = 6, w = cw - 20, h = 8;
-        using (GraphicsPath track = BarPath(x, y, w, h, 4))
+    // 左侧竖向内存柱：填充高度就是占用比例；柱内底部直接写百分比。
+    void DrawMemoryColumn(Graphics g, int cw)
+    {
+        int x = 3, y = 3, w = 20, h = 34, r = 6;
+        int chosen = (int)Math.Round(shownPct);
+        Color c = MemColor(chosen);
+
+        using (GraphicsPath track = BarPath(x, y, w, h, r))
         {
-            using (SolidBrush b = new SolidBrush(barLight ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(30, 255, 255, 255)))
+            using (SolidBrush b = new SolidBrush(barLight ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(32, 255, 255, 255)))
                 g.FillPath(b, track);
         }
 
         float pct = Math.Max(0, Math.Min(100, (float)shownPct));
-        int fillW = (int)Math.Round(w * pct / 100f);
-        if (fillW > 0)
+        int fillH = (int)Math.Round(h * pct / 100f);
+        if (fillH > 0)
         {
-            Color c = MemColor(pct);
-            using (GraphicsPath fill = BarPath(x, y, Math.Max(2, fillW), h, 4))
+            int fy = y + h - fillH;
+            using (GraphicsPath fill = BarPath(x, fy, w, fillH, Math.Min(r, fillH)))
             {
                 using (LinearGradientBrush b = new LinearGradientBrush(
-                    new Rectangle(x, y, Math.Max(2, fillW), h),
+                    new Rectangle(x, fy, w, fillH),
                     Lerp(c, Color.White, 0.22), Lerp(c, Color.Black, 0.12), 90f))
                     g.FillPath(b, fill);
             }
-            if (fillW > 3)
-                using (Pen tip = new Pen(Lerp(c, Color.White, 0.55), 1f))
-                    g.DrawLine(tip, x + fillW - 1, y + 1, x + fillW - 1, y + h - 2);
+            if (fillH > 5)
+                using (Pen hi = new Pen(Color.FromArgb(75, 255, 255, 255), 1f))
+                    g.DrawLine(hi, x + 2, fy + 2, x + 2, y + h - 2);
         }
 
-        // 25 / 50 / 75 三道暗刻线，让长条能直接读出大致比例
-        using (Pen tick = new Pen(barLight ? Color.FromArgb(42, 0, 0, 0) : Color.FromArgb(50, 0, 0, 0), 1f))
+        // 25 / 50 / 75 三道暗刻线
+        using (Pen tick = new Pen(barLight ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(48, 0, 0, 0), 1f))
         {
             for (int i = 1; i <= 3; i++)
             {
-                int tx = x + (int)Math.Round(w * i / 4f);
-                g.DrawLine(tick, tx, y + 1, tx, y + h - 2);
+                int ty = y + (int)Math.Round(h * i / 4f);
+                g.DrawLine(tick, x + 1, ty, x + w - 2, ty);
             }
+        }
+
+        using (Pen outline = new Pen(Color.FromArgb(165, fgSub), 1f))
+        using (GraphicsPath edge = BarPath(x, y, w, h, r))
+            g.DrawPath(outline, edge);
+
+        // 柱内百分比：白字+黑投影，保证在各种填充色上都清楚
+        string p = PctText(shownPct);
+        using (SolidBrush shadow = new SolidBrush(Color.FromArgb(220, 0, 0, 0)))
+        using (SolidBrush main = new SolidBrush(Color.FromArgb(250, 252, 255)))
+        {
+            g.DrawString(p, FontBold(6.4f), shadow, new RectangleF(2, 22, 24, 15), sfCenter);
+            g.DrawString(p, FontBold(6.4f), main, new RectangleF(1, 21, 24, 15), sfCenter);
         }
     }
 
