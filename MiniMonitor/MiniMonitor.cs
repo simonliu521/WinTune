@@ -1882,9 +1882,9 @@ public class MiniMonitor : Form
 
     void DrawCpuBlock(Graphics g, int x, int y, int right, string label, double pct, double temp)
     {
-        DrawText(g, label, FontBold(6.0f), Color.FromArgb(150, fgSub), x, y, 9, 14, ContentAlignment.MiddleLeft);
-        DrawText(g, PctText(pct), FontBold(6.8f), pct < 0 ? fgSub : PctColor(pct), x + 9, y, 24, 14, ContentAlignment.MiddleLeft);
-        DrawText(g, TempText(temp), FontBold(6.2f), temp < 0 ? fgSub : TempColor(temp), x + 33, y, right - (x + 33), 14, ContentAlignment.MiddleLeft);
+        DrawText(g, label, FontBold(6.4f), Color.FromArgb(150, fgSub), x, y, 10, 14, ContentAlignment.MiddleLeft);
+        DrawText(g, PctText(pct), FontBold(6.8f), pct < 0 ? fgSub : PctColor(pct), x + 10, y, 24, 14, ContentAlignment.MiddleLeft);
+        DrawText(g, TempText(temp), FontBold(6.2f), temp < 0 ? fgSub : TempColor(temp), x + 34, y, right - (x + 34), 14, ContentAlignment.MiddleLeft);
     }
 
     // 左侧竖向内存柱：填充高度就是占用比例；柱内底部直接写百分比。
