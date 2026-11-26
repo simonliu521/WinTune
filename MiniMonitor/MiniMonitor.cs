@@ -61,6 +61,7 @@ public class MiniMonitor : Form
     Timer tick = new Timer();
     Timer anim = new Timer();
     Timer dockTick = new Timer();
+    Timer topGuard = new Timer();
 
     long lastIdle, lastKernel, lastUser;
     long lastRx, lastTx;
@@ -122,6 +123,8 @@ public class MiniMonitor : Form
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumChildProc cb, IntPtr lParam);
+    delegate bool EnumChildProc(IntPtr hWnd, IntPtr lParam);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
@@ -138,7 +141,7 @@ public class MiniMonitor : Form
 
     // 程序自己的版本号：这是唯一的版本来源，启动时写进同目录 MiniMonitor.config 的 appSettings。
     // 外部程序（WinTune 等）读那个配置文件就能拿到这里的真实版本，升级本程序只需改这一行再编译。
-    public const string AppVersion = "1.6.16";
+    public const string AppVersion = "1.6.17";
 
     /// <summary>把 AppVersion / 构建日期写进 exe 同目录的 MiniMonitor.config（appSettings 段）。
     /// 写不进去（例如装在 Program Files 无写权限）就静默跳过，配置里保留打包时的值。</summary>
@@ -284,6 +287,11 @@ public class MiniMonitor : Form
         anim.Interval = 125;
         anim.Tick += delegate { EnsureTopMost(); Animate(); };
         anim.Start();
+
+        // 任务栏点一下会用通知图标子窗口盖住挂件；25ms 内抢回置顶层，肉眼看不到空白帧
+        topGuard.Interval = 25;
+        topGuard.Tick += delegate { EnsureTopMost(); };
+        topGuard.Start();
 
         dockTick.Interval = 2000;
         dockTick.Tick += delegate { DockToTaskbar(); if (++dockCount % 5 == 0) TrimSelf(); };
@@ -669,6 +677,23 @@ public class MiniMonitor : Form
     // ---------- 贴任务栏 ----------
     bool dockedToTray = false;
 
+    static IntPtr FindChildClass(IntPtr parent, string cls)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(parent, delegate (IntPtr h, IntPtr l)
+        {
+            if (found != IntPtr.Zero) return false;
+            StringBuilder sb = new StringBuilder(256);
+            if (GetClassName(h, sb, 256) > 0 && sb.ToString() == cls)
+            {
+                found = h;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
     void DockToTaskbar()
     {
         try
@@ -688,17 +713,30 @@ public class MiniMonitor : Form
             int barH = rt.B - rt.T;
 
             int h = barH > 20 ? barH : H;
-            int w = Size.Width;
-            if (Size.Height != h) Size = new Size(w, h);
+            int w = W;
 
-            // 右边缘：紧贴通知区域（托盘图标所在）的左边，不遮盖任何图标
+            // 默认放到通知区域左边；找到时钟后改为紧贴时钟左侧，空间不够就把挂件缩窄
             int rightEdge = rt.R - 8;
             IntPtr notify = FindWindowEx(tray, IntPtr.Zero, "TrayNotifyWnd", null);
-            if (notify != IntPtr.Zero)
+            RECT rn = new RECT();
+            bool hasNotify = notify != IntPtr.Zero && GetWindowRect(notify, out rn);
+            if (hasNotify) rightEdge = rn.L - 6;
+
+            IntPtr clock = hasNotify ? FindChildClass(notify, "TrayClockWClass") : FindChildClass(tray, "TrayClockWClass");
+            if (clock != IntPtr.Zero)
             {
-                RECT rn;
-                if (GetWindowRect(notify, out rn)) rightEdge = rn.L - 6;
+                RECT rc;
+                if (GetWindowRect(clock, out rc))
+                {
+                    int leftLimit = hasNotify ? rn.L : rt.L;
+                    int room = rc.L - leftLimit - 4;
+                    if (room < 64) room = 64;                 // 最窄也要放得下内存圆环
+                    w = Math.Min(W, room);                     // 放不下 210 就按可用宽度缩
+                    rightEdge = rc.L - 4;                      // 贴着时钟左边
+                }
             }
+
+            if (Size.Width != w || Size.Height != h) Size = new Size(w, h);
 
             // 真正挂成任务栏的子窗口：任务栏隐藏、移动、改宽度时自动跟随。
             // 注意：管理员权限进程会被跨完整性检查拒绝（SetParent 失败且会破坏窗口），
@@ -942,8 +980,8 @@ public class MiniMonitor : Form
 
     bool InRing(int x, int y)
     {
-        double dx = x - 20, dy = y - ClientSize.Height / 2.0;
-        return Math.Sqrt(dx * dx + dy * dy) <= 18;
+        double dx = x - (ClientSize.Width < W ? 18 : 20), dy = y - ClientSize.Height / 2.0;
+        return Math.Sqrt(dx * dx + dy * dy) <= (ClientSize.Width < W ? 16 : 18);
     }
 
     void OnDoubleClick(object s, MouseEventArgs e)
@@ -1574,6 +1612,12 @@ public class MiniMonitor : Form
             using (SolidBrush hb = new SolidBrush(barLight ? Color.FromArgb(10, 0, 0, 0) : Color.FromArgb(12, 255, 255, 255)))
                 g.FillRectangle(hb, ClientRectangle);
 
+        if (ClientSize.Width < W)
+        {
+            DrawCompact(g, ClientSize.Width, hh);
+            return;
+        }
+
         // ① 内存圆环（渐变流光，缓存位图，值不变不重画）
         float cx = 20, cy = hh / 2f, r = 13.5f;
         int shownInt = (int)Math.Round(shownPct);
@@ -1602,6 +1646,53 @@ public class MiniMonitor : Form
         StackLetters(g, 164, "GPU", hh);
         DrawText(g, (gpuTemp < 0 ? "--" : ((int)gpuTemp).ToString()) + "℃", FontBold(8.5f), gpuTemp < 0 ? fgSub : TempColor(gpuTemp), 178, 4, 30, 16, ContentAlignment.MiddleLeft);
         DrawText(g, (gpuUtil < 0 ? "--" : ((int)gpuUtil).ToString()) + "%", FontBold(7f), gpuUtil < 0 ? fgSub : PctColor(gpuUtil), 178, 19, 30, 16, ContentAlignment.MiddleLeft);
+    }
+
+    // 缩窄后只保留最核心的内存环 + CPU/GPU 温度与占用；宽一点就并排，窄就上下两行
+    void DrawCompact(Graphics g, int cw, int hh)
+    {
+        float cx = 18f, cy = hh / 2f, r = 12.5f;
+        int shownInt = (int)Math.Round(shownPct);
+        DrawRingCached(g, shownInt, cx, cy, r);
+        DrawText(g, shownInt.ToString(), FontBold(7f), fgMain, cx - 14, cy - 7, 28, 14, ContentAlignment.MiddleCenter);
+
+        int x = 35, area = cw - x - 2;
+        if (area < 32) return;
+
+        if (area >= 78)
+        {
+            int half = area / 2;
+            DrawCompactColumn(g, x, half - 2, "CPU", cpuTemp, cpuPct);
+            DrawCompactColumn(g, x + half, half, "GPU", gpuTemp, gpuUtil);
+        }
+        else
+        {
+            DrawCompactRow(g, x, area, 1, "C", cpuTemp, cpuPct);
+            DrawCompactRow(g, x, area, hh / 2 + 1, "G", gpuTemp, gpuUtil);
+        }
+    }
+
+    void DrawCompactColumn(Graphics g, int x, int w, string label, double temp, double pct)
+    {
+        DrawText(g, label, FontBold(5.5f), Color.FromArgb(150, fgSub), x, 1, w, 10, ContentAlignment.MiddleLeft);
+        string t = temp < 0 ? "--" : ((int)temp).ToString() + "℃";
+        DrawText(g, t, FontBold(7f), temp < 0 ? fgSub : TempColor(temp), x, 11, w, 12, ContentAlignment.MiddleLeft);
+        string p = pct < 0 ? "--" : ((int)pct).ToString() + "%";
+        DrawText(g, p, FontBold(6.5f), pct < 0 ? fgSub : PctColor(pct), x, 23, w, 12, ContentAlignment.MiddleLeft);
+    }
+
+    void DrawCompactRow(Graphics g, int x, int w, int y, string label, double temp, double pct)
+    {
+        DrawText(g, label, FontBold(6f), Color.FromArgb(150, fgSub), x, y, 8, 18, ContentAlignment.MiddleLeft);
+        int tw = Math.Min(23, Math.Max(14, w - 20));
+        string t = temp < 0 ? "--" : ((int)temp).ToString() + "°";
+        DrawText(g, t, FontBold(7f), temp < 0 ? fgSub : TempColor(temp), x + 8, y, tw, 18, ContentAlignment.MiddleLeft);
+        int pw = w - 8 - tw;
+        if (pw >= 10)
+        {
+            string p = pct < 0 ? "--" : ((int)pct).ToString() + "%";
+            DrawText(g, p, FontBold(6f), pct < 0 ? fgSub : PctColor(pct), x + 8 + tw, y, pw, 18, ContentAlignment.MiddleLeft);
+        }
     }
 
     void StackLetters(Graphics g, float x, string letters, int hh)
