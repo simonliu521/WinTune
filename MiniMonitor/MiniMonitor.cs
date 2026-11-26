@@ -326,6 +326,13 @@ public class MiniMonitor : Form
         tdbg.Start();
     }
 
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        AdoptTaskbarOwner();
+        PinTopMost();
+    }
+
     void UpdateShotMenu()
     {
         if (miHotkeyItem != null)
@@ -815,6 +822,7 @@ public class MiniMonitor : Form
         {
             IntPtr tray = FindWindow("Shell_TrayWnd", null);
             if (tray == IntPtr.Zero) { dockedToTray = false; return; }
+            AdoptTaskbarOwner();
             // 任务栏被 Explorer 重建后换到新句柄，此时才允许重新尝试一次挂接
             if (tray != dockTrayHandle)
             {
@@ -1042,6 +1050,22 @@ public class MiniMonitor : Form
     }
 
     bool pinLogged;
+
+    void AdoptTaskbarOwner()
+    {
+        if (dockedToTray) return;
+        try
+        {
+            IntPtr tray = FindWindow("Shell_TrayWnd", null);
+            if (tray == IntPtr.Zero) return;
+            if (GetWindowLongPtr(Handle, -8) != tray)
+            {
+                SetWindowLongPtr(Handle, -8, tray);
+                Log("owner: taskbar " + tray);
+            }
+        }
+        catch { }
+    }
 
     void PinTopMost()
     {
