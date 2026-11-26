@@ -61,7 +61,7 @@ public class MiniMonitor : Form
     Timer tick = new Timer();
     Timer anim = new Timer();
     Timer dockTick = new Timer();
-    Timer topGuard = new Timer();
+    Timer activationPin = new Timer();
 
     long lastIdle, lastKernel, lastUser;
     long lastRx, lastTx;
@@ -95,6 +95,14 @@ public class MiniMonitor : Form
     bool dockAttemptFailed;          // SetParent 被任务栏拒绝后不再每 2 秒重试，避免整条挂件反复下沉/回顶
     IntPtr dockTrayHandle = IntPtr.Zero;
     int dockCount;
+
+    // 任务栏布局预留：把应用区和通知图标整体左移，在时钟左侧空出一条真正属于挂件的槽位。
+    // 这样挂件不是盖在通知图标上，而是任务栏自己让出的位置。
+    const int ReserveW = 90;         // 紧凑版宽度；赛博时钟左侧只留 90px 槽
+    bool reserveReady;
+    bool reserveCaptured;           // 基线只抓一次，绝不能在已经左移过的布局上再抓一次
+    IntPtr rsTray, rsNotify, rsClock, rsButton, rsSysPager, rsInput, rsTrayButton, rsShowDesktop, rsReBar, rsTaskSw, rsTaskList;
+    RECT rsTrayRect, rsNotifyRect, rsClockRect, rsButtonRect, rsSysPagerRect, rsInputRect, rsTrayButtonRect, rsShowDesktopRect, rsReBarRect, rsTaskSwRect, rsTaskListRect;
 
     NetworkInterface[] nics;
     DateTime nicStamp = DateTime.MinValue;
@@ -137,11 +145,11 @@ public class MiniMonitor : Form
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int idx);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr h, int idx, IntPtr v);
     [DllImport("kernel32.dll")] static extern uint GetLastError();
-    const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
+    const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_NOSENDCHANGING = 0x0400;
 
     // 程序自己的版本号：这是唯一的版本来源，启动时写进同目录 MiniMonitor.config 的 appSettings。
     // 外部程序（WinTune 等）读那个配置文件就能拿到这里的真实版本，升级本程序只需改这一行再编译。
-    public const string AppVersion = "1.6.17";
+    public const string AppVersion = "1.6.18";
 
     /// <summary>把 AppVersion / 构建日期写进 exe 同目录的 MiniMonitor.config（appSettings 段）。
     /// 写不进去（例如装在 Program Files 无写权限）就静默跳过，配置里保留打包时的值。</summary>
@@ -278,21 +286,20 @@ public class MiniMonitor : Form
         shownPct = memPct;
 
         DockToTaskbar();
+        PinTopMost();
 
         tick.Interval = 1000;
-        tick.Tick += delegate { Sample(); if ((tickN++ % 2) == 0) SampleTaskbarColor(); EnsureAgent(); EnsureTopMost(); MarkDirty(); };
+        tick.Tick += delegate { Sample(); if ((tickN++ % 2) == 0) SampleTaskbarColor(); EnsureAgent(); MarkDirty(); };
         tick.Start();
         DependencyCheck();
 
         anim.Interval = 125;
-        anim.Tick += delegate { EnsureTopMost(); Animate(); };
+        anim.Tick += delegate { Animate(); };
         anim.Start();
 
-        // 任务栏点一下会用通知图标子窗口盖住挂件；25ms 内抢回置顶层，肉眼看不到空白帧
-        topGuard.Interval = 25;
-        topGuard.Tick += delegate { EnsureTopMost(); };
-        topGuard.Start();
-
+        // 点过任务栏后延迟补一次置顶：太早补会被任务栏动画重新压下去，连续补又会触发重排。
+        activationPin.Interval = 700;
+        activationPin.Tick += delegate { activationPin.Stop(); PinTopMost(); };
         dockTick.Interval = 2000;
         dockTick.Tick += delegate { DockToTaskbar(); if (++dockCount % 5 == 0) TrimSelf(); };
         dockTick.Start();
@@ -694,6 +701,113 @@ public class MiniMonitor : Form
         return found;
     }
 
+    void ResetReserveState()
+    {
+        reserveReady = false;
+        reserveCaptured = false;
+        rsTray = rsNotify = rsClock = rsButton = rsSysPager = rsInput = rsTrayButton = rsShowDesktop = rsReBar = rsTaskSw = rsTaskList = IntPtr.Zero;
+    }
+
+    // 记录任务栏“未改动”时的原始布局。之后所有预留计算都基于这份基线，避免每 2 秒
+    // 把已经左移过的图标再左移一次。
+    bool CaptureReserveBaseline(IntPtr tray, IntPtr notify, IntPtr clock)
+    {
+        ResetReserveState();
+        rsTray = tray; rsNotify = notify; rsClock = clock;
+        rsReBar = FindChildClass(tray, "ReBarWindow32");
+        rsTaskSw = FindChildClass(rsReBar, "MSTaskSwWClass");
+        rsTaskList = FindChildClass(rsTaskSw, "MSTaskListWClass");
+        rsButton = FindChildClass(notify, "Button");
+        rsSysPager = FindChildClass(notify, "SysPager");
+        rsInput = FindChildClass(notify, "TrayInputIndicatorWClass");
+        rsTrayButton = FindChildClass(notify, "TrayButton");
+        rsShowDesktop = FindChildClass(notify, "TrayShowDesktopButtonWClass");
+        if (rsTray == IntPtr.Zero || rsNotify == IntPtr.Zero || rsClock == IntPtr.Zero ||
+            rsReBar == IntPtr.Zero || rsTaskSw == IntPtr.Zero || rsTaskList == IntPtr.Zero) return false;
+        bool ok = GetWindowRect(rsTray, out rsTrayRect) && GetWindowRect(rsNotify, out rsNotifyRect) &&
+                  GetWindowRect(rsClock, out rsClockRect) && GetWindowRect(rsReBar, out rsReBarRect) &&
+                  GetWindowRect(rsTaskSw, out rsTaskSwRect) && GetWindowRect(rsTaskList, out rsTaskListRect);
+        if (rsButton != IntPtr.Zero) GetWindowRect(rsButton, out rsButtonRect);
+        if (rsSysPager != IntPtr.Zero) GetWindowRect(rsSysPager, out rsSysPagerRect);
+        if (rsInput != IntPtr.Zero) GetWindowRect(rsInput, out rsInputRect);
+        if (rsTrayButton != IntPtr.Zero) GetWindowRect(rsTrayButton, out rsTrayButtonRect);
+        if (rsShowDesktop != IntPtr.Zero) GetWindowRect(rsShowDesktop, out rsShowDesktopRect);
+        reserveReady = ok;
+        reserveCaptured = ok;
+        if (ok) Log("reserve: base notify=" + rsNotifyRect.L + " clock=" + rsClockRect.L + " taskR=" + rsTaskListRect.R);
+        return ok;
+    }
+
+    // 任务栏自己让位：应用区右边界、通知区左边整体左移，通知图标跟着左移；
+    // 时钟保持原位。这样时钟左侧会空出一条 90px 的真空槽，挂件放在槽里，不压任何图标。
+    bool ApplyReserveLayout(int barH)
+    {
+        if (!reserveReady) return false;
+        int shift = ReserveW + 6;                       // 图标右移量：90 槽 + 2px 间隙 + 4px 时钟间隙
+        int newNotifyLeft = rsNotifyRect.L - shift;    // 通知区整体左移后的左边界
+        int taskRight = newNotifyLeft;                 // 任务栏应用区到通知区左边为止
+        int taskLeft = rsTaskSwRect.L;
+        if (taskRight - taskLeft < 120) return false;  // 任务栏太窄，别把应用区压没了
+
+        int trayL = rsTrayRect.L;
+        int baseH = rsTrayRect.B - rsTrayRect.T;
+        if (barH <= 0) barH = baseH;
+
+        // 只缩 ReBarWindow32 和它里面的 MSTaskListWClass，不动 MSTaskSwWClass。
+        // 手工验证：动 MSTaskSwWClass 会让 Explorer 把整块通知区弹回；只缩 ReBar 和子任务列表，
+        // 图标能稳定留在 2245–2339，时钟保持 2435。
+        SetWindowPos(rsReBar, IntPtr.Zero, rsReBarRect.L - trayL, 0, taskRight - rsReBarRect.L, barH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+        SetWindowPos(rsNotify, IntPtr.Zero, newNotifyLeft - trayL, 0, rsNotifyRect.R - newNotifyLeft, barH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+
+        // 通知区移动后，Button / SysPager / TrayInputIndicator 会跟着父窗口一起走；
+        // 不要单独再 SetWindowPos 这些子窗口，Explorer 会把通知区弹回原位。
+
+        // 时钟和右侧按钮保持在原来的屏幕位置：它们的相对坐标要加上左移量。
+        SetWindowPos(rsClock, IntPtr.Zero, rsClockRect.L - newNotifyLeft, 0, rsClockRect.R - rsClockRect.L, barH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+        if (rsTrayButton != IntPtr.Zero)
+            SetWindowPos(rsTrayButton, IntPtr.Zero, rsTrayButtonRect.L - newNotifyLeft, 0, 0, barH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+        if (rsShowDesktop != IntPtr.Zero)
+            SetWindowPos(rsShowDesktop, IntPtr.Zero, rsShowDesktopRect.L - newNotifyLeft, 0, rsShowDesktopRect.R - rsShowDesktopRect.L, barH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+
+        // 最后再缩任务列表：手工验证这个顺序不会触发 Explorer 把通知区弹回。
+        SetWindowPos(rsTaskList, IntPtr.Zero, 0, 0, taskRight - taskLeft, barH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+        Log("reserve: apply notify=" + newNotifyLeft + " clock=" + rsClockRect.L + " taskR=" + taskRight + " shift=" + shift);
+        return true;
+    }
+
+    bool ReserveLayoutMatches()
+    {
+        if (!reserveReady) return false;
+        RECT r;
+        int targetNotify = rsNotifyRect.L - (ReserveW + 6);
+        int targetTask = targetNotify;
+        return GetWindowRect(rsNotify, out r) && r.L == targetNotify
+            && GetWindowRect(rsReBar, out r) && r.R == targetTask
+            && GetWindowRect(rsClock, out r) && r.L == rsClockRect.L
+            && GetWindowRect(rsTaskList, out r) && r.R == targetTask;
+    }
+
+    void RestoreTaskbarLayout()
+    {
+        if (!reserveReady) return;
+        try
+        {
+            int trayL = rsTrayRect.L;
+            int baseH = rsTrayRect.B - rsTrayRect.T;
+            SetWindowPos(rsReBar, IntPtr.Zero, rsReBarRect.L - trayL, 0, rsReBarRect.R - rsReBarRect.L, baseH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+            SetWindowPos(rsTaskSw, IntPtr.Zero, rsTaskSwRect.L - rsReBarRect.L, 0, rsTaskSwRect.R - rsTaskSwRect.L, baseH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+            SetWindowPos(rsTaskList, IntPtr.Zero, 0, 0, rsTaskListRect.R - rsTaskListRect.L, baseH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+            SetWindowPos(rsNotify, IntPtr.Zero, rsNotifyRect.L - trayL, 0, rsNotifyRect.R - rsNotifyRect.L, baseH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+            SetWindowPos(rsClock, IntPtr.Zero, rsClockRect.L - rsNotifyRect.L, 0, rsClockRect.R - rsClockRect.L, baseH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+            if (rsTrayButton != IntPtr.Zero)
+                SetWindowPos(rsTrayButton, IntPtr.Zero, rsTrayButtonRect.L - rsNotifyRect.L, 0, 0, baseH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+            if (rsShowDesktop != IntPtr.Zero)
+                SetWindowPos(rsShowDesktop, IntPtr.Zero, rsShowDesktopRect.L - rsNotifyRect.L, 0, rsShowDesktopRect.R - rsShowDesktopRect.L, baseH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+        }
+        catch { }
+        finally { ResetReserveState(); }
+    }
+
     void DockToTaskbar()
     {
         try
@@ -707,6 +821,7 @@ public class MiniMonitor : Form
                 dockAttemptFailed = false;
                 dockedToTray = false;
                 firstDock = true;
+                ResetReserveState();
             }
             RECT rt;
             if (!GetWindowRect(tray, out rt)) return;
@@ -715,7 +830,8 @@ public class MiniMonitor : Form
             int h = barH > 20 ? barH : H;
             int w = W;
 
-            // 默认放到通知区域左边；找到时钟后改为紧贴时钟左侧，空间不够就把挂件缩窄
+            // 先找到通知区和时钟。只要两个都在，就把任务栏应用区、通知图标整体左移，
+            // 给时钟左侧空出一条真正的槽位，而不是把挂件盖在通知图标上面。
             int rightEdge = rt.R - 8;
             IntPtr notify = FindWindowEx(tray, IntPtr.Zero, "TrayNotifyWnd", null);
             RECT rn = new RECT();
@@ -723,16 +839,42 @@ public class MiniMonitor : Form
             if (hasNotify) rightEdge = rn.L - 6;
 
             IntPtr clock = hasNotify ? FindChildClass(notify, "TrayClockWClass") : FindChildClass(tray, "TrayClockWClass");
-            if (clock != IntPtr.Zero)
+            if (clock != IntPtr.Zero && hasNotify)
             {
                 RECT rc;
                 if (GetWindowRect(clock, out rc))
                 {
-                    int leftLimit = hasNotify ? rn.L : rt.L;
-                    int room = rc.L - leftLimit - 4;
-                    if (room < 64) room = 64;                 // 最窄也要放得下内存圆环
-                    w = Math.Min(W, room);                     // 放不下 210 就按可用宽度缩
-                    rightEdge = rc.L - 4;                      // 贴着时钟左边
+                    // 任务栏被重建、或还没抓过基线时，记录一份未改动的基线。
+                    // 已经抓过就绝不重抓，否则会把左移后的布局当原始布局，越移越偏。
+                    if (!reserveCaptured)
+                        CaptureReserveBaseline(tray, notify, clock);
+
+                    // 时钟宽度变了（例如开启秒/星期）时，先恢复原始布局，再重新量基线，
+                    // 否则会把已经左移过的布局当成原始布局，越移越偏。
+                    if (reserveReady)
+                    {
+                        RECT curClock;
+                        if (GetWindowRect(clock, out curClock) && Math.Abs(curClock.L - rsClockRect.L) > 2)
+                        {
+                            RestoreTaskbarLayout();
+                            CaptureReserveBaseline(tray, notify, clock);
+                        }
+                    }
+
+                    if (reserveReady && (ReserveLayoutMatches() || ApplyReserveLayout(barH)))
+                    {
+                        w = ReserveW;
+                        rightEdge = rsClockRect.L - 4;      // 槽位右边缘贴时钟左边，槽宽固定 90
+                    }
+                    else
+                    {
+                        // 兜底：任务栏结构不完整时仍按可用宽度缩，不强行改任务栏布局
+                        int leftLimit = hasNotify ? rn.L : rt.L;
+                        int room = rc.L - leftLimit - 4;
+                        if (room < 64) room = 64;
+                        w = Math.Min(W, room);
+                        rightEdge = rc.L - 4;
+                    }
                 }
             }
 
@@ -796,7 +938,8 @@ public class MiniMonitor : Form
             if (!movedOv) return;
 
             Location = new Point(x, y);
-            EnsureTopMost();
+            // 槽位已经和通知图标分离，不需要再抢置顶
+
             SampleTaskbarColor();
         }
         catch { }
@@ -897,6 +1040,19 @@ public class MiniMonitor : Form
         Invalidate();
     }
 
+    bool pinLogged;
+
+    void PinTopMost()
+    {
+        if (dockedToTray) return;
+        try
+        {
+            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            if (!pinLogged) { pinLogged = true; Log("pin: topmost"); }
+        }
+        catch { }
+    }
+
     void EnsureTopMost()
     {
         if (dockedToTray) return;   // 已经是任务栏子窗口，不参与顶层置顶
@@ -911,7 +1067,7 @@ public class MiniMonitor : Form
         catch { }
     }
 
-    void RestoreTaskbar() { }
+    void RestoreTaskbar() { RestoreTaskbarLayout(); }
 
     // ---------- 交互 ----------
     Point dragStart;
@@ -1568,9 +1724,10 @@ public class MiniMonitor : Form
             ShowWidgetMenu(PointToClient(Cursor.Position));
             return;
         }
-        else if (m.Msg == 0x001C || m.Msg == 0x0006)   // WM_ACTIVATEAPP / WM_ACTIVATE：点任务栏后立刻把挂件抢回置顶层
+        else if (m.Msg == 0x001C || m.Msg == 0x0006)   // WM_ACTIVATEAPP / WM_ACTIVATE
         {
-            try { BeginInvoke((MethodInvoker)delegate { EnsureTopMost(); }); } catch { }
+            // 点任务栏后 Explorer 会把自己提到最前；等动画结束再补一次置顶，避免连续抢顶层触发重排。
+            try { activationPin.Stop(); activationPin.Start(); } catch { }
         }
         base.WndProc(ref m);
     }
