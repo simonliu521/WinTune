@@ -26,6 +26,7 @@ WinTune 是一套面向 Windows 10/11 的系统优化、清理与硬件监控工
 - **系统修复**：提供扫描、修复、重置、重启等维护动作，并记录每一步的状态和结果。
 - **网络修复**：覆盖 DNS、网卡、网关、hosts、代理、服务、MTU、静态路由和测速。
 - **检测规则**：把清理建议、残留判定和维护项的来源、依据集中展示，便于核对。
+- **完整卸载**：安装包内置 `Uninstall.exe`，并注册到“设置 → 应用”。卸载会停止进程、删除计划任务、开机启动项、COM 注册、安装目录、快捷方式、缓存日志和卸载注册表项；PawnIO 只按安装器留下的管理标记移除，WebView2 共享运行时保留。
 
 ### MiniMonitor 功能
 
@@ -71,7 +72,7 @@ MiniMonitor 任务栏硬件条：CPU/GPU 温度、占用、内存和网络速度
 - BCU 卸载引擎不提交到源码仓库；发布完整包时把 `BCUninstaller_4.16_portable.zip` 解压到程序根目录的 `BCU` 文件夹。放置方式见 `WinTune/BCU-README.md`。
 - MiniMonitor 编译需要 `LibreHardwareMonitorLib.dll`、`System.Buffers.dll`、`System.Memory.dll`、`System.Runtime.CompilerServices.Unsafe.dll` 等同目录依赖。
 - 构建脚本保留了作者本地环境的依赖路径，使用前请按自己的目录调整。
-- 发布安装器源码在 `Installer/`：`Setup.cs` 负责解压、替换、校验和启动；`build.ps1` 负责把 payload 嵌进单文件安装器。安装流程自身会核对关键文件，启动流程由 `WinTune/src/DeskBandRepair.cs` 继续兜底，不再使用独立修复器。
+- 发布安装器源码在 `Installer/`：`Setup.cs` 负责解压、替换、校验和启动，`Uninstall.cs` 是内置卸载器，`build.ps1` 会先构建 `Uninstall.exe`、把它写回 payload，再生成单文件安装器。安装流程自身会核对关键文件，启动流程由 `WinTune/src/DeskBandRepair.cs` 继续兜底，不再使用独立修复器。
 - 发布的完整运行包不包含在本仓库中，可在 Releases 或本地发布包中获取。
 
 ### 说明
@@ -104,6 +105,7 @@ Current release: **WinTune 1.5.51 / MiniMonitor 1.6.21**. See [CHANGELOG.md](CHA
 - **System repair**: Provides scan, repair, reset and restart maintenance actions, with per-step status and results.
 - **Network repair**: Covers DNS, network adapters, gateway, hosts, proxy, services, MTU, static routes and speed tests.
 - **Detection rules**: Shows the evidence and source for cleanup suggestions, residue decisions and maintenance items.
+- **Full uninstall**: The installer ships `Uninstall.exe` and registers it under Settings → Apps. It stops processes and removes the scheduled task, startup entries, COM registration, install tree, shortcuts, cache/logs and uninstall registry key; PawnIO is removed only when the installer's management marker is present, while the shared WebView2 runtime is kept.
 
 ### MiniMonitor features
 
@@ -148,7 +150,7 @@ The project is compiled with the Windows built-in `.NET Framework` `csc.exe`; no
 - The BCU engine is not committed to the source repository. For a full release, extract `BCUninstaller_4.16_portable.zip` into a `BCU` folder next to the program. See `WinTune/BCU-README.md`.
 - MiniMonitor compilation needs `LibreHardwareMonitorLib.dll`, `System.Buffers.dll`, `System.Memory.dll`, `System.Runtime.CompilerServices.Unsafe.dll` and other files in the same directory.
 - The build scripts retain the author's local dependency paths; adjust them for your own directory before building.
-- The installer source is in `Installer/`: `Setup.cs` extracts, replaces, verifies and starts the app; `build.ps1` embeds the payload into a single-file setup. The install flow verifies critical files itself, and `WinTune/src/DeskBandRepair.cs` self-heals at startup, so no separate repair tool is used.
+- The installer source is in `Installer/`: `Setup.cs` extracts, replaces, verifies and starts the app; `Uninstall.cs` is the bundled uninstaller; `build.ps1` builds `Uninstall.exe`, writes it back into the payload, then produces the single-file setup. The install flow verifies critical files itself, and `WinTune/src/DeskBandRepair.cs` self-heals at startup, so no separate repair tool is used.
 - The complete runnable package is not included in this repository; use Releases or a local package.
 
 ### Notes

@@ -19,6 +19,7 @@
 - 自动识别已有安装目录，优先沿用 `HKCU\Software\WinTune\InstallPath`，否则使用 `E:\Program Files\WinTune` 或 `C:\Program Files\WinTune`。
 - 安装器内嵌静默守卫，安装完成后写入守卫启动项并直接启动守卫。
 - 安装完成后核对关键文件，缺失或被截断就从 payload 重拷；DeskBand DLL 内容未变化时不停 Explorer，只有确实要换 DLL 才短暂重启桌面。
+- 安装包内置 `Uninstall.exe`，并写入“设置 → 应用”的卸载入口。卸载会清理进程、计划任务、开机启动项、COM 注册、安装目录、快捷方式、缓存日志和卸载注册表项；仅当 `PawnIOManaged` 标记存在时才移除 WinTune 自己装的 PawnIO，WebView2 共享运行时保留。
 - 不再提供独立 `修复MiniMonitor启动.exe`。安装器只负责安装，启动自愈由主程序完成，发布包不再带额外修复工具。
 
 ### WinTune

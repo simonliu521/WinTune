@@ -308,13 +308,19 @@ namespace WinTuneSetup
                 }
 
                 SetStatus("检查 PawnIO 驱动...");
-                if (!PawnIOInstalled())
+                bool pawnWasMissing = !PawnIOInstalled();
+                if (pawnWasMissing)
                 {
                     string pawn = Path.Combine(workDir, "MiniMonitor", "PawnIO_setup.exe");
                     if (File.Exists(pawn))
                     {
                         SetStatus("静默安装 PawnIO 驱动...");
                         Run(pawn, "/quiet", 180000, out regOut);
+                        if (PawnIOInstalled())
+                        {
+                            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(InstallKeyPath))
+                                if (k != null) k.SetValue("PawnIOManaged", 1, RegistryValueKind.DWord);
+                        }
                     }
                 }
 
@@ -349,6 +355,26 @@ namespace WinTuneSetup
                     {
                         k.SetValue("InstallPath", target, RegistryValueKind.String);
                         k.SetValue("Version", "1.5.51", RegistryValueKind.String);
+                    }
+                }
+
+                /* 让“设置 → 应用”和第三方卸载器都能找到卸载入口。 */
+                using (RegistryKey un = Registry.CurrentUser.CreateSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinTune"))
+                {
+                    if (un != null)
+                    {
+                        string uninstaller = Path.Combine(target, "Uninstall.exe");
+                        un.SetValue("DisplayName", "WinTune 1.5.51", RegistryValueKind.String);
+                        un.SetValue("DisplayVersion", "1.5.51", RegistryValueKind.String);
+                        un.SetValue("Publisher", "WinTune", RegistryValueKind.String);
+                        un.SetValue("InstallLocation", target, RegistryValueKind.String);
+                        un.SetValue("DisplayIcon", Path.Combine(target, "WinTune.exe"), RegistryValueKind.String);
+                        un.SetValue("UninstallString", "\"" + uninstaller + "\"", RegistryValueKind.String);
+                        un.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                        un.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                        un.SetValue("EstimatedSize", (int)DirSizeKB(target), RegistryValueKind.DWord);
+                        un.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"), RegistryValueKind.String);
                     }
                 }
 
@@ -461,6 +487,7 @@ namespace WinTuneSetup
             {
                 "WinTune.exe",
                 "WinTune.config",
+                "Uninstall.exe",
                 @"app\index.html",
                 @"MiniMonitor\MiniMonitor.exe",
                 @"MiniMonitorDeskBand\MiniMonitorDeskBand.dll",
@@ -635,6 +662,20 @@ namespace WinTuneSetup
             Program.Log("task create exit=" + code + " out=" + output);
             try { File.Delete(xmlPath); } catch { }
             if (code != 0) throw new Exception("创建计划任务失败，退出码 " + code + "。");
+        }
+
+        static long DirSizeKB(string dir)
+        {
+            long bytes = 0;
+            try
+            {
+                foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    try { bytes += new FileInfo(f).Length; } catch { }
+                }
+            }
+            catch { }
+            return Math.Max(1, bytes / 1024);
         }
 
         static void CreateShortcuts(string target)

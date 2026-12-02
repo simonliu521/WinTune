@@ -7,8 +7,21 @@ $ErrorActionPreference = "Stop"
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $fw = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
 
+# 先构建卸载器，安装包根目录必须带 Uninstall.exe。
+& (Join-Path $PSScriptRoot "build-uninstaller.ps1")
+
 if (-not (Test-Path -LiteralPath $csc)) { throw "找不到 $csc" }
 if (-not (Test-Path -LiteralPath $Payload)) { throw "找不到 payload：$Payload" }
+
+# 每次构建都把最新的 Uninstall.exe 写回 payload，避免安装包里的卸载器过期。
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$uninstaller = Join-Path $PSScriptRoot "Uninstall.exe"
+$zip = [IO.Compression.ZipFile]::Open($Payload, [IO.Compression.ZipArchiveMode]::Update)
+$entry = $zip.GetEntry("Uninstall.exe")
+if ($entry) { $entry.Delete() }
+[IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+    $zip, $uninstaller, "Uninstall.exe", [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+$zip.Dispose()
 
 $setupInfo = Get-Content -LiteralPath (Join-Path $PSScriptRoot "SetupInfo.cs") -Raw
 $m = [regex]::Match($setupInfo, 'AssemblyFileVersion\("([^"]+)"\)')
