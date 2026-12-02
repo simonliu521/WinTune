@@ -15,6 +15,8 @@ WinTune 是一套面向 Windows 10/11 的系统优化、清理与硬件监控工
 | **WinTune** | 1.5.50 | 主程序。WebView2 单文件界面 + C# 引擎，负责扫描、清理、优化、修复、网络诊断和硬件概览。 |
 | **MiniMonitor** | 1.6.21 | 任务栏硬件监控与截图工具。可独立运行，也可从 WinTune 启动；包含管理员温度代理、截图编辑器和独立的任务栏 DeskBand 挂件。 |
 
+当前版本：**WinTune 1.5.50 / MiniMonitor 1.6.21**。完整更新记录见 [CHANGELOG.md](CHANGELOG.md)。
+
 ### WinTune 功能
 
 - **概览**：CPU、内存、显卡、硬盘、温度传感器、风扇与运行状态集中展示，支持一键清理和网络体检。
@@ -88,6 +90,8 @@ WinTune is a Windows 10/11 system optimization, cleanup, and hardware monitoring
 |---|---|---|
 | **WinTune** | 1.5.50 | Main application. A WebView2 single-page UI plus a C# engine for scanning, cleanup, optimization, repair, network diagnostics, and hardware overview. |
 | **MiniMonitor** | 1.6.21 | Taskbar hardware monitor and screenshot tool. Runs independently or from WinTune; includes an elevated temperature agent, screenshot editor and a standalone taskbar DeskBand. |
+
+Current release: **WinTune 1.5.50 / MiniMonitor 1.6.21**. See [CHANGELOG.md](CHANGELOG.md) for the full history.
 
 ### WinTune features
 
