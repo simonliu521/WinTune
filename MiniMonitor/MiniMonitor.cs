@@ -149,7 +149,7 @@ public class MiniMonitor : Form
 
     // 程序自己的版本号：这是唯一的版本来源，启动时写进同目录 MiniMonitor.config 的 appSettings。
     // 外部程序（WinTune 等）读那个配置文件就能拿到这里的真实版本，升级本程序只需改这一行再编译。
-    public const string AppVersion = "1.6.20";
+    public const string AppVersion = "1.6.21";
 
     /// <summary>把 AppVersion / 构建日期写进 exe 同目录的 MiniMonitor.config（appSettings 段）。
     /// 写不进去（例如装在 Program Files 无写权限）就静默跳过，配置里保留打包时的值。</summary>
@@ -610,36 +610,13 @@ public class MiniMonitor : Form
 
     bool AutoStartOn()
     {
-        try
-        {
-            object v = Microsoft.Win32.Registry.GetValue(
-                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run",
-                "MiniMonitor", null);
-            return v is string && ((string)v).Trim().Length > 0;
-        }
-        catch { return false; }
+        // 只认计划任务。历史 Run 键会让开机同时拉起界面进程和代理，必须清掉。
+        return TaskReady();
     }
 
     void ToggleAutoStart()
     {
-        bool on = !AutoStartOn();
-        try
-        {
-            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
-                @"Software\Microsoft\Windows\CurrentVersion\Run"))
-            {
-                if (k == null) throw new Exception("打不开当前用户的启动项注册表");
-                if (on) k.SetValue("MiniMonitor", "\"" + Application.ExecutablePath + "\"",
-                    Microsoft.Win32.RegistryValueKind.String);
-                else
-                    try { k.DeleteValue("MiniMonitor", false); } catch { }
-            }
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show("开机自启设置失败：" + ex.Message, "MiniMonitor",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        }
+        SetAutoStart(!TaskReady());
     }
 
     // 退出：界面进程和管理员温度代理必须一起收手。
@@ -2354,7 +2331,7 @@ public class MiniMonitor : Form
     const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunValueName = "MiniMonitor";
 
-    void ClearRunValue()
+    static void ClearRunValue()
     {
         try
         {
@@ -2377,6 +2354,67 @@ public class MiniMonitor : Form
         catch { }
     }
 
+    // 任务栏 deskband 接管挂件时，代理不再拉起旧的置顶悬浮窗
+    static bool DeskbandMode()
+    {
+        try
+        {
+            return File.Exists(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "MiniMonitor", "deskband.mode"));
+        }
+        catch { return false; }
+    }
+
+    // 找到随 WinTune 安装的任务栏挂件宿主（MiniMonitor.exe 与它同一级目录）
+    static string DeskBandHostPath()
+    {
+        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        string[] cands =
+        {
+            Path.Combine(baseDir, "MiniMonitorDeskBand", "MiniMonitorDeskBandHost.exe"),
+            Path.Combine(Path.GetFullPath(Path.Combine(baseDir, "..")), "MiniMonitorDeskBand", "MiniMonitorDeskBandHost.exe"),
+            Path.Combine(baseDir, "MiniMonitorDeskBandHost.exe")
+        };
+        foreach (string c in cands)
+        {
+            try { if (File.Exists(c)) return Path.GetFullPath(c); }
+            catch { }
+        }
+        return "";
+    }
+
+    // DeskBand 模式下被当成“重启悬浮条”拉起：改为重启任务栏挂件宿主，不再弹旧悬浮窗错误
+    static bool RestartDeskBandHost()
+    {
+        string host = DeskBandHostPath();
+        if (host.Length == 0) return false;
+        try
+        {
+            foreach (Process p in Process.GetProcessesByName("MiniMonitorDeskBandHost"))
+            {
+                try { p.Kill(); } catch { }
+                try { p.WaitForExit(1000); } catch { }
+            }
+        }
+        catch { }
+        System.Threading.Thread.Sleep(400);
+        try
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(host);
+            psi.UseShellExecute = true;
+            psi.WorkingDirectory = Path.GetDirectoryName(host);
+            Process.Start(psi);
+            Trace("restart deskband host: " + host);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Trace("restart deskband host failed: " + ex.Message);
+            return false;
+        }
+    }
+
     // 温度代理：一把锁保证只有一个，循环把温度写进共享内存
     static void RunTempAgent()
     {
@@ -2394,7 +2432,7 @@ public class MiniMonitor : Form
         if (TempBus.StopRequested()) { try { LhmTemp.Stop(); } catch { } return; }   // 主程序正在退出，不再拉起界面
         // 等任务栏就绪，再用 explorer 以普通权限身份把界面拉起来（界面才能挂进任务栏）
         System.Threading.Thread.Sleep(4000);
-        if (!TempBus.StopRequested()) LaunchUi();
+        if (!TempBus.StopRequested() && !DeskbandMode()) LaunchUi();
 
         int miss = 0;
         bool uiSeen = false;
@@ -2430,7 +2468,7 @@ public class MiniMonitor : Form
             if (!uiSeen && (DateTime.Now - lastUiLaunch).TotalSeconds > 10)
             {
                 try { Trace("ui missing, relaunch"); } catch { }
-                LaunchUi();
+                if (!DeskbandMode()) LaunchUi();
                 lastUiLaunch = DateTime.Now;
             }
             if (TempBus.StopRequested()) break;      // 界面点「退出」→ 代理跟着收手
@@ -2517,6 +2555,9 @@ public class MiniMonitor : Form
         // 每次启动把版本号写回同目录的配置文件（界面模式和温度代理模式都写一次）
         SyncVersionConfig();
 
+        // 旧版写过 HKCU\...\Run\MiniMonitor，会和计划任务重复拉起；每次启动都清掉。
+        ClearRunValue();
+
         // 温度代理模式：管理员常驻、无窗口，只把 CPU 内核温度写进共享内存
         if (isAgent) { RunTempAgent(); return; }
 
@@ -2525,6 +2566,15 @@ public class MiniMonitor : Form
 
         // WinTune 已是管理员：只补建温度代理任务，不碰 PawnIO，避免额外 UAC 或静默安装。
         if (isBootstrapTask) { BootstrapTask(); return; }
+
+        // 已启用任务栏 DeskBand：不再创建旧的置顶悬浮窗；被“重启悬浮条”拉起时改为重启挂件宿主
+        if (DeskbandMode())
+        {
+            if (!RestartDeskBandHost())
+                MessageBox.Show("MiniMonitor 正在使用任务栏 DeskBand，但没找到 MiniMonitorDeskBand\\MiniMonitorDeskBandHost.exe。\r\n请重新运行 DeskBand 安装脚本。",
+                    "MiniMonitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
 
         // 界面模式：普通权限运行，才能挂成任务栏的子窗口
         bool uiCreated = false;

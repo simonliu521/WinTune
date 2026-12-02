@@ -460,26 +460,33 @@ namespace WinTune
                 catch { }
             }
 
-            bool running = false;
+            bool deskband = MmDeskBandInstalled();
+            bool hostRunning = MmDeskBandHostRunning();
+            bool uiRunning = false;
             try
             {
                 foreach (Process p in Process.GetProcesses())
                 {
-                    if (string.Equals(p.ProcessName, "MiniMonitor", StringComparison.OrdinalIgnoreCase)) { running = true; break; }
+                    if (string.Equals(p.ProcessName, "MiniMonitor", StringComparison.OrdinalIgnoreCase)) { uiRunning = true; break; }
                 }
             }
             catch { }
 
-            bool auto = MmAutoStartGet();
+            // 任务栏 DeskBand 模式下，“运行中”指的是宿主在跑，不再拿 --agent 温度代理冒充界面
+            bool running = deskband ? hostRunning : uiRunning;
+            bool auto = deskband ? MmAutoStartValue("MiniMonitorDeskBandHost") : MmAutoStartValue("MiniMonitor");
             string exe = FindMiniMonitorExe();
+            string widgetExe = deskband ? MmDeskBandHostPath() : exe;
             string effDir = dir.Length > 0 ? dir : DefaultShotDir();
             string ver = MmVersion(exe);
             bool verFile = ver.Length > 0 && MmVersionFromConfig(exe);
 
             JB b = new JB()
                 .Add("type", "mm")
-                .Add("installed", exists || exe.Length > 0)
+                .Add("installed", exists || exe.Length > 0 || deskband)
                 .Add("running", running)
+                .Add("deskband", deskband)
+                .Add("widgetExe", widgetExe)
                 .Add("hotkey", hotkey.Length > 0 ? hotkey : "Alt+A")
                 .Add("saveDir", effDir)
                 .Add("autoStart", auto)
@@ -487,41 +494,52 @@ namespace WinTune
                 .Add("version", ver)
                 .Add("verSrc", verFile ? "config" : (ver.Length > 0 ? "exe" : ""))
                 .Add("build", MmBuild(exe))      /* 没有版本资源时用构建日期顶上 */
-                .Add("bundled", MmBundled(exe));
+                .Add("bundled", MmBundled(widgetExe));
             return b.End();
         }
 
-        /// <summary>读 MiniMonitor 自己的开机自启（HKCU 的 Run 项，不依赖 WinTune 启动）。</summary>
-        public static bool MmAutoStartGet()
+        /// <summary>读某个 HKCU Run 启动项是否存在；DeskBand 模式和旧悬浮窗模式各用各的键。</summary>
+        private static bool MmAutoStartValue(string name)
         {
             try
             {
                 object v = Microsoft.Win32.Registry.GetValue(
                     @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run",
-                    "MiniMonitor", null);
+                    name, null);
                 return v is string && ((string)v).Trim().Length > 0;
             }
             catch { return false; }
         }
 
-        /// <summary>开启/关闭 MiniMonitor 开机自启。返回空串表示成功，否则是失败原因。</summary>
+        /// <summary>读 MiniMonitor 自己的开机自启；兼容旧调用，默认看旧悬浮窗键。</summary>
+        public static bool MmAutoStartGet()
+        {
+            return MmAutoStartValue("MiniMonitor");
+        }
+
+        /// <summary>开启/关闭开机自启。返回空串表示成功，否则是失败原因。
+        /// 装了 DeskBand 后写 MiniMonitorDeskBandHost，避免又把旧悬浮窗拉起来。</summary>
         public static string MmAutoStartSet(bool on)
         {
             try
             {
+                bool deskband = MmDeskBandInstalled();
+                string name = deskband ? "MiniMonitorDeskBandHost" : "MiniMonitor";
+                string exe = deskband ? MmDeskBandHostPath() : FindMiniMonitorExe();
                 using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
                     @"Software\Microsoft\Windows\CurrentVersion\Run"))
                 {
                     if (k == null) return "打不开当前用户的启动项注册表";
                     if (on)
                     {
-                        string exe = FindMiniMonitorExe();
-                        if (exe.Length == 0) return "找不到 MiniMonitor.exe，先解压完整包";
-                        k.SetValue("MiniMonitor", "\"" + exe + "\"", Microsoft.Win32.RegistryValueKind.String);
+                        if (exe.Length == 0) return deskband ? "找不到任务栏挂件宿主，先重新安装 DeskBand" : "找不到 MiniMonitor.exe，先解压完整包";
+                        k.SetValue(name, "\"" + exe + "\"", Microsoft.Win32.RegistryValueKind.String);
+                        // DeskBand 模式下清掉旧悬浮窗的 Run 项，防止登录时弹出两个挂件
+                        if (deskband) { try { k.DeleteValue("MiniMonitor", false); } catch { } }
                     }
                     else
                     {
-                        try { k.DeleteValue("MiniMonitor", false); } catch { }
+                        try { k.DeleteValue(name, false); } catch { }
                     }
                 }
                 return "";
@@ -654,19 +672,8 @@ namespace WinTune
                 if (key == "pawnio") return InstallPawnio();          /* 兼容旧版前端 */
                 if (key == "pawnioInstall") return InstallPawnio();
                 if (key == "pawnioStart") return StartPawnioAction();
-                if (key == "start") return StartMiniMonitor();
-                if (key == "restart")
-                {
-                    try
-                    {
-                        foreach (Process p in Process.GetProcesses())
-                            if (string.Equals(p.ProcessName, "MiniMonitor", StringComparison.OrdinalIgnoreCase))
-                                try { p.Kill(); } catch { }
-                    }
-                    catch { }
-                    System.Threading.Thread.Sleep(400);
-                    return StartMiniMonitor();
-                }
+                if (key == "start") return StartWidget();
+                if (key == "restart") return RestartWidget();
                 if (key == "autostart")
                 {
                     bool on = value == "1" || value == "true" || value == "on";
@@ -686,6 +693,113 @@ namespace WinTune
         public static string DefaultShotDir()
         {
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "截图");
+        }
+
+        /* ==================== 任务栏 DeskBand 模式 ==================== */
+
+        /// <summary>随 WinTune 安装的 DeskBand 宿主；安装目录和源码目录都按相对路径找。</summary>
+        public static string MmDeskBandHostPath()
+        {
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string[] cands =
+            {
+                Path.Combine(baseDir, "MiniMonitorDeskBand", "MiniMonitorDeskBandHost.exe"),
+                Path.Combine(baseDir, "MiniMonitor", "MiniMonitorDeskBandHost.exe")
+            };
+            try
+            {
+                string up = Path.GetFullPath(Path.Combine(baseDir, ".."));
+                string[] more =
+                {
+                    Path.Combine(up, "MiniMonitorDeskBand", "MiniMonitorDeskBandHost.exe"),
+                    Path.Combine(up, "WinTune", "MiniMonitorDeskBand", "MiniMonitorDeskBandHost.exe")
+                };
+                List<string> all = new List<string>(cands);
+                all.AddRange(more);
+                cands = all.ToArray();
+            }
+            catch { }
+            foreach (string c in cands)
+            {
+                try { if (File.Exists(c)) return Path.GetFullPath(c); }
+                catch { }
+            }
+            return "";
+        }
+
+        public static bool MmDeskBandInstalled()
+        {
+            string host = MmDeskBandHostPath();
+            if (host.Length == 0) return false;
+            string dll = Path.Combine(Path.GetDirectoryName(host), "MiniMonitorDeskBand.dll");
+            return File.Exists(dll);
+        }
+
+        public static bool MmDeskBandHostRunning()
+        {
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("MiniMonitorDeskBandHost"))
+                    return true;
+            }
+            catch { }
+            return false;
+        }
+
+        private static string StartWidget()
+        {
+            return MmDeskBandInstalled() ? StartDeskBandHost() : StartMiniMonitor();
+        }
+
+        private static string RestartWidget()
+        {
+            return MmDeskBandInstalled() ? RestartDeskBandHost() : RestartMiniMonitor();
+        }
+
+        private static string StartDeskBandHost()
+        {
+            string host = MmDeskBandHostPath();
+            if (host.Length == 0) return Fail("本软件目录里没有 MiniMonitorDeskBand\\MiniMonitorDeskBandHost.exe，重装 DeskBand 版即可");
+            if (MmDeskBandHostRunning()) return Ok("任务栏挂件已在运行");
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(host);
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                psi.WorkingDirectory = Path.GetDirectoryName(host);
+                Process.Start(psi);
+                return Ok("正在启动任务栏挂件");
+            }
+            catch (Exception ex) { return Fail("启动任务栏挂件失败：" + ex.Message); }
+        }
+
+        private static string RestartDeskBandHost()
+        {
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("MiniMonitorDeskBandHost"))
+                {
+                    try { p.Kill(); } catch { }
+                    try { p.WaitForExit(1000); } catch { }
+                }
+            }
+            catch { }
+            System.Threading.Thread.Sleep(400);
+            return StartDeskBandHost();
+        }
+
+        private static string RestartMiniMonitor()
+        {
+            try
+            {
+                foreach (Process p in Process.GetProcesses())
+                    if (string.Equals(p.ProcessName, "MiniMonitor", StringComparison.OrdinalIgnoreCase))
+                        try { p.Kill(); } catch { }
+            }
+            catch { }
+            System.Threading.Thread.Sleep(400);
+            return StartMiniMonitor();
         }
 
         public static string FindMiniMonitorExe()

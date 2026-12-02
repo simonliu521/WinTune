@@ -2170,6 +2170,7 @@ function hwPatch(o){
   if(o.procs > 0 && $("hwProcs")) setHtml("hwProcs", String(o.procs));
 }
 
+var MM_BUSY = false, MM_QUIET = false;
 function loadMm(){ post({cmd:"mmGet"}); }
 function onMm(m){
   S.mm = m || {};
@@ -2183,19 +2184,19 @@ function onMm(m){
     return;
   }
   var on = m.hotkey && m.hotkey !== "none";
-  var bundled = !!m.bundled;
-  var exeTxt = bundled
-    ? '随软件自带 <i style="color:var(--dim);font-style:normal">MiniMonitor\\MiniMonitor.exe</i>'
-    : '<span style="font-size:11px" title="' + esc(m.exe) + '">' + esc(m.exe) + '</span>';
+  var db = !!m.deskband;
+  var widget = db ? "任务栏挂件" : "悬浮条";
+  var exePath = m.exe || "";
   var runTxt = m.running
     ? '<span style="color:var(--ok)">运行中</span>'
     : '<span style="color:var(--muted)">未运行</span>';
   var runBtn = m.running
-    ? ' <button class="btn ghost" style="padding:2px 9px;margin-left:8px" onclick="mmSet(\'restart\',\'1\')">重启悬浮条</button>'
+    ? ' <button class="btn ghost" style="padding:2px 9px;margin-left:8px" onclick="mmSet(\'restart\',\'1\')">' + (db ? "重启任务栏挂件" : "重启悬浮条") + '</button>'
     : ' <button class="btn ghost" style="padding:2px 9px;margin-left:8px" onclick="mmSet(\'start\',\'1\')">启动</button>';
+  if(MM_BUSY) runBtn = ' <button class="btn ghost" style="padding:2px 9px;margin-left:8px" disabled>' + (m.running ? "重启中…" : "启动中…") + '</button>';
   var autoSw = '<button class="switch ' + (m.autoStart ? 'done' : '') + '" title="' + (m.autoStart ? '已开启，点击关闭' : '未开启，点击开启') + '" onclick="mmSet(\'autostart\',\'' + (m.autoStart ? '0' : '1') + '\')"></button>';
   r.innerHTML =
-    '<div class="card"><h3>悬浮条</h3>' +
+    '<div class="card"><h3>' + widget + '</h3>' +
       row("版本", m.version
         ? ('<span style="color:var(--text);font-weight:600">MiniMonitor ' + esc(m.version) + '</span>' +
            ' <span style="color:var(--dim);font-size:11px">' + (m.verSrc === "config" ? '来自 MiniMonitor.config' : (m.verSrc === "exe" ? '读自 exe 版本资源' : '')) + '</span>')
@@ -2204,13 +2205,11 @@ function onMm(m){
             : '<span style="color:var(--muted)">读不到版本号</span>')) +
       row("进程", runTxt + runBtn) +
       row("开机自启", autoSw) +
-      row("运行方式", '<span style="color:var(--muted);font-size:11.5px">独立运行；启动时自己检查驱动和温度代理，WinTune 不检测也不接管</span>') +
-      row("程序", exeTxt) +
+      row("程序位置", '<span class="mono" style="font-size:11px;font-weight:400" title="' + esc(exePath) + '">' + esc(exePath || "未找到 MiniMonitor.exe") + '</span>') +
     '</div>' +
     '<div class="card"><h3>截图</h3>' +
       row("截图功能", (on ? '<span style="color:var(--ok)">已开启</span>' : "未开启") +
-        ' <button class="btn ghost" style="padding:2px 9px;margin-left:8px" onclick="mmShot(' + (on ? 0 : 1) + ')">' + (on ? "关闭" : "开启") + '</button>' +
-        (m.running ? ' <button class="btn ghost" style="padding:2px 9px;margin-left:6px" onclick="mmSet(\'restart\',\'1\')">重启生效</button>' : '')) +
+        ' <button class="btn ghost" style="padding:2px 9px;margin-left:8px" onclick="mmShot(' + (on ? 0 : 1) + ')">' + (on ? "关闭" : "开启") + '</button>') +
       row("快捷键", '<input class="inp" id="mmHot" value="' + esc(on ? m.hotkey : "Alt+A") + '" style="width:96px;text-align:center;padding:3px 8px">' +
         ' <button class="btn ghost" style="padding:2px 9px" onclick="mmKey()">保存</button>') +
       row("保存位置", '<input class="inp" id="mmDir" value="' + esc(m.saveDir) + '" style="width:190px;text-align:right;padding:3px 8px" title="' + esc(m.saveDir) + '">' +
@@ -2218,7 +2217,16 @@ function onMm(m){
       row("打开目录", '<button class="btn ghost" style="padding:2px 9px" onclick="mmOpenDir()">打开截图目录</button>') +
     '</div>';
 }
-function mmSet(k, v){ post({cmd:"mmSet", key:k, value:String(v)}); }
+function mmSet(k, v){
+  var quiet = (k === "start" || k === "restart");
+  if(MM_BUSY && quiet) return;
+  MM_QUIET = quiet;
+  if(quiet){
+    MM_BUSY = true;
+    setTimeout(function(){ MM_BUSY = false; loadMm(); }, 2200);
+  }
+  post({cmd:"mmSet", key:k, value:String(v)});
+}
 function pawnioAction(){
   var hw = S.hw || {};
   var installed = !!hw.pawnio;
@@ -3982,7 +3990,8 @@ if(bridge){
       case "mm": onMm(m); break;
       case "mmSet":
         PAWNIO_BUSY = false;
-        toast(m.msg);
+        if(!MM_QUIET && m.msg) toast(m.msg);
+        MM_QUIET = false;
         if(m.ok) loadMm();
         setTimeout(loadHw, 1500);
         break;

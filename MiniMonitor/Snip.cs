@@ -102,6 +102,7 @@ using System.Windows.Forms;
             this.StartPosition = FormStartPosition.Manual;
             this.Bounds = new Rectangle(0, 0, vs.Width, vs.Height);
             this.Location = vs.Location; // 覆盖整个虚拟屏幕
+            this.AutoScaleMode = AutoScaleMode.None; // 多屏不同 DPI 时不缩放遮罩坐标
             this.TopMost = true;
             this.ShowInTaskbar = false;
             this.Cursor = Cursors.Cross;
@@ -112,7 +113,39 @@ using System.Windows.Forms;
             this.MouseDown += OnDown;
             this.MouseMove += OnMove;
             this.MouseUp += OnUp;
+            this.MouseDoubleClick += OnDoubleClick;
             this.KeyDown += OnKey;
+        }
+
+        // 选区完成后双击 = 点右下角对勾；正在输入文字时则先把文字落定
+        void OnDoubleClick(object s, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if (_tb != null) { CommitText(); return; }
+            if (_hasSel)
+            {
+                _dragging = _moving = _resizing = _annotating = false;
+                _drawing = null;
+                _handle = -1;
+                Confirm();
+            }
+        }
+
+        [DllImport("user32.dll")]
+        static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            // 从任务栏热键进入时，Explorer 不是前台进程；显式抢一次焦点，
+            // 否则直接按 Enter 会被前台浏览器/资源管理器吃掉。
+            try
+            {
+                SetForegroundWindow(Handle);
+                Activate();
+                Focus();
+            }
+            catch { }
         }
 
         void OnKey(object s, KeyEventArgs e)
@@ -125,7 +158,16 @@ using System.Windows.Forms;
                 return;
             }
             if (e.KeyCode == Keys.Escape) this.Close();
-            else if (e.KeyCode == Keys.Enter && _hasSel) Confirm();
+            else if (e.KeyCode == Keys.Enter)
+            {
+                // 没选区时直接回车 = 整屏截图；有选区时确认当前选区。
+                if (!_hasSel)
+                {
+                    _sel = new Rectangle(0, 0, _full.Width, _full.Height);
+                    _hasSel = true;
+                }
+                Confirm();
+            }
             else if (e.Control && e.KeyCode == Keys.Z && _annos.Count > 0)
             {
                 _annos.RemoveAt(_annos.Count - 1);
@@ -596,20 +638,17 @@ using System.Windows.Forms;
                 if (_annotating && _drawing != null) DrawAnno(g, _drawing);
                 g.Clip = oldClip;
 
-                // 尺寸仅在拖动时显示（精简）
-                if (_dragging)
+                // 只要存在选区就显示像素尺寸：首次拖框、二次缩放、移动、标注阶段都一致显示
+                string info = _sel.Width + " × " + _sel.Height;
+                using (var f = new Font("Segoe UI", 9f))
+                using (var bg = new SolidBrush(Color.FromArgb(210, C_DEEP)))
+                using (var fg = new SolidBrush(C_GOLD))
                 {
-                    string info = _sel.Width + " × " + _sel.Height;
-                    using (var f = new Font("Segoe UI", 9f))
-                    using (var bg = new SolidBrush(Color.FromArgb(210, C_DEEP)))
-                    using (var fg = new SolidBrush(C_GOLD))
-                    {
-                        SizeF sz = g.MeasureString(info, f);
-                        float tx = _sel.Left, ty = _sel.Top - sz.Height - 5;
-                        if (ty < 2) ty = _sel.Top + 4;
-                        g.FillRectangle(bg, tx, ty, sz.Width + 10, sz.Height + 2);
-                        g.DrawString(info, f, fg, tx + 5, ty + 1);
-                    }
+                    SizeF sz = g.MeasureString(info, f);
+                    float tx = _sel.Left, ty = _sel.Top - sz.Height - 5;
+                    if (ty < 2) ty = _sel.Top + 4;
+                    g.FillRectangle(bg, tx, ty, sz.Width + 10, sz.Height + 2);
+                    g.DrawString(info, f, fg, tx + 5, ty + 1);
                 }
 
                 // 控制点：未选标注工具、且非拖框中时显示，提示可移动/缩放
@@ -620,7 +659,7 @@ using System.Windows.Forms;
             else if (!_dragging)
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                string tip = "拖动框选区域        Enter 复制        Esc 取消";
+                string tip = "拖动框选区域        Enter 全屏/复制        Esc 取消";
                 using (var f = new Font("Microsoft YaHei", 11f))
                 using (var bg = new SolidBrush(Color.FromArgb(200, C_DEEP)))
                 using (var fg = new SolidBrush(C_TEXT))

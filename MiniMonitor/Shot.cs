@@ -208,21 +208,45 @@ public static class Shot
         Registered = false;
     }
 
-    public static void Capture(Form widget)
+    // 当前桌面所有显示器的并集：例如单屏 2560×1440、双屏上下 2560×2880、
+    // 三屏横向 7680×1440，或一横一竖 3840×1920，都按实际排列计算。
+    static Rectangle VirtualDesktopBounds()
+    {
+        Rectangle r = Rectangle.Empty;
+        Screen[] screens = Screen.AllScreens;
+        foreach (Screen s in screens)
+            r = r.IsEmpty ? s.Bounds : Rectangle.Union(r, s.Bounds);
+        return r.IsEmpty ? SystemInformation.VirtualScreen : r;
+    }
+
+    public static void Capture(Control widget)
     {
         if (busy) return;
         busy = true;
+        L("capture start");
 
-        bool wasVisible = widget != null && widget.Visible;
+        bool wasVisible = false;
         Bitmap shot = null;
         try
         {
-            if (wasVisible) { widget.Hide(); Application.DoEvents(); System.Threading.Thread.Sleep(90); }
+            // DeskBand 挂在 Explorer 的 ReBar 里，Hide() 会同步触发布局回调，
+            // 在资源管理器进程内可能卡住整个截图流程；这里直接抓屏，截图中保留挂件本身。
+            Rectangle vs = VirtualDesktopBounds();
+            int monitorCount = Screen.AllScreens.Length;
+            L("virtual " + vs.X + "," + vs.Y + " " + vs.Width + "x" + vs.Height + " monitors=" + monitorCount);
 
-            Rectangle vs = SystemInformation.VirtualScreen;
+            // 逐屏拷贝到虚拟桌面画布：每块屏保留自己的实际像素尺寸和相对位置，
+            // 非矩形排列留下的空档保持黑色，不拉伸、不重排。
             shot = new Bitmap(vs.Width, vs.Height, PixelFormat.Format32bppArgb);
             using (Graphics g = Graphics.FromImage(shot))
-                g.CopyFromScreen(vs.X, vs.Y, 0, 0, vs.Size, CopyPixelOperation.SourceCopy);
+            {
+                g.Clear(Color.Black);
+                foreach (Screen s in Screen.AllScreens)
+                {
+                    Rectangle b = s.Bounds;
+                    g.CopyFromScreen(b.X, b.Y, b.X - vs.X, b.Y - vs.Y, b.Size, CopyPixelOperation.SourceCopy);
+                }
+            }
 
             Bitmap result = null;
             ShotOutcome outcome = ShotOutcome.Cancel;
@@ -245,6 +269,7 @@ public static class Shot
                     AutoSave(result);
                     try { Clipboard.SetImage(result); } catch (Exception ex) { L("EX clp " + ex); }
                 }
+                L("capture result " + outcome + " " + result.Width + "x" + result.Height);
                 result.Dispose();
             }
         }

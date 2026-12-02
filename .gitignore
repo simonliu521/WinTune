@@ -7,6 +7,12 @@
 *.zip
 *.7z
 *.rar
+*.nupkg
+
+# 构建工具与备份
+MiniMonitorDeskBand/roslyn/
+*.exe.bak-*
+*.dll.bak-*
 
 # 配置与日志
 *.exe.config
