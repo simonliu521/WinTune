@@ -10,6 +10,7 @@
 - DeskBand 启动项统一为 `MiniMonitorBandGuard`；主程序启动时自动改写，并清理旧的 `MiniMonitor` 和 `MiniMonitorDeskBandHost` 启动项，避免旧宿主重新触发系统确认框。
 - 守卫未运行时，主程序用 explorer 代启守卫；守卫恢复挂件并拉起宿主。MiniBoot 只负责 PawnIO 和 MiniMonitor 代理，不重复启动。
 - 设置页“开机自启”改为只写守卫；点“启动/重启任务栏挂件”也启动守卫，不再直接启动宿主。
+- 关闭自启会清理 guard / host / 旧 MiniMonitor 三种启动项并写入 `DeskBandAutoStartDisabled` 标记；启动自愈不会把用户关掉的自启重新打开。
 - 自愈日志写入 `%LOCALAPPDATA%\WinTune\deskband-repair.log`，超过 512KB 自动轮转；已有且大小正常的文件不重写，启动项一致时不重复写注册表。
 
 ### 安装

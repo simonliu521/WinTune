@@ -83,8 +83,8 @@ namespace WinTune
             if (xml.IndexOf("MiniMonitorWidget", StringComparison.OrdinalIgnoreCase) < 0) return false;
             if (xml.IndexOf("<Enabled>false</Enabled>", StringComparison.OrdinalIgnoreCase) >= 0) return false;
             if (xml.IndexOf("--agent", StringComparison.OrdinalIgnoreCase) < 0) return false;
-            string file = Path.GetFileName(exe);
-            return xml.IndexOf(file, StringComparison.OrdinalIgnoreCase) >= 0;
+            /* 必须指向当前安装目录，不能只看文件名；否则旧目录残留的同名 exe 会被误判为健康。 */
+            return xml.IndexOf(exe, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static void BootstrapTask(string exe)

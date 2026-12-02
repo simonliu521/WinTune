@@ -539,6 +539,7 @@ namespace WinTune
                         {
                             try { k.DeleteValue("MiniMonitor", false); } catch { }
                             try { k.DeleteValue("MiniMonitorDeskBandHost", false); } catch { }
+                            ClearAutoStartDisabled();
                         }
                     }
                     else
@@ -548,11 +549,32 @@ namespace WinTune
                         try { k.DeleteValue("MiniMonitorBandGuard", false); } catch { }
                         try { k.DeleteValue("MiniMonitorDeskBandHost", false); } catch { }
                         try { k.DeleteValue("MiniMonitor", false); } catch { }
+                        if (deskband) MarkAutoStartDisabled();
                     }
                 }
                 return "";
             }
             catch (Exception ex) { return ex.Message; }
+        }
+
+        private static void MarkAutoStartDisabled()
+        {
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\WinTune"))
+                    if (k != null) k.SetValue("DeskBandAutoStartDisabled", 1, Microsoft.Win32.RegistryValueKind.DWord);
+            }
+            catch { }
+        }
+
+        private static void ClearAutoStartDisabled()
+        {
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\WinTune", true))
+                    if (k != null) k.DeleteValue("DeskBandAutoStartDisabled", false);
+            }
+            catch { }
         }
 
         /// <summary>读 MiniMonitor 版本号：优先读 exe 同目录 MiniMonitor.config 的 appSettings/Version

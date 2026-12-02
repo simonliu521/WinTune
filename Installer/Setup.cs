@@ -319,6 +319,16 @@ namespace WinTuneSetup
                 }
 
                 SetStatus("写入开机启动项...");
+                bool autoStartDisabled = false;
+                try
+                {
+                    using (RegistryKey settings = Registry.CurrentUser.OpenSubKey(InstallKeyPath))
+                    {
+                        object v = settings == null ? null : settings.GetValue("DeskBandAutoStartDisabled");
+                        autoStartDisabled = v is int && (int)v == 1;
+                    }
+                }
+                catch { }
                 using (RegistryKey run = Registry.CurrentUser.CreateSubKey(RunKeyPath))
                 {
                     if (run != null)
@@ -326,11 +336,10 @@ namespace WinTuneSetup
                         run.DeleteValue("MiniMonitor", false);
                         run.DeleteValue("MiniMonitorDeskBandHost", false);
                         string guardPath = Path.Combine(bandDir, "MiniMonitorBandGuard.exe");
-                        if (File.Exists(guardPath))
+                        if (!autoStartDisabled && File.Exists(guardPath))
                             run.SetValue("MiniMonitorBandGuard", "\"" + guardPath + "\"", RegistryValueKind.String);
                         else
-                            run.SetValue("MiniMonitorDeskBandHost", "\"" + Path.Combine(bandDir, "MiniMonitorDeskBandHost.exe") + "\"",
-                                RegistryValueKind.String);
+                            run.DeleteValue("MiniMonitorBandGuard", false);
                     }
                 }
 

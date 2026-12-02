@@ -86,9 +86,25 @@ namespace WinTune
 
             try
             {
+                bool disabled = false;
+                using (RegistryKey settings = Registry.CurrentUser.OpenSubKey(@"Software\WinTune"))
+                {
+                    object v = settings == null ? null : settings.GetValue("DeskBandAutoStartDisabled");
+                    disabled = v is int && (int)v == 1;
+                }
+
                 using (RegistryKey run = Registry.CurrentUser.CreateSubKey(RunKeyPath))
                 {
                     if (run == null) return;
+
+                    if (disabled)
+                    {
+                        /* 用户在设置里明确关过开机自启：启动自愈可以修文件，但不能把自启重新打开。 */
+                        run.DeleteValue("MiniMonitorBandGuard", false);
+                        DeleteIfOurs(run, "MiniMonitor");
+                        DeleteIfOurs(run, "MiniMonitorDeskBandHost");
+                        return;
+                    }
 
                     string desired = "\"" + guard + "\"";
                     string current = run.GetValue("MiniMonitorBandGuard") as string;
