@@ -21,6 +21,10 @@ namespace WinTune
         {
             try
             {
+                /* 先修任务栏挂件的文件、启动项和守卫，再拉起 MiniMonitor。
+                   这一步只做自愈，不弹窗、不重启 Explorer。 */
+                DeskBandRepair.Ensure();
+
                 string exe = Hardware.FindMiniMonitorExe();
 
                 /* 已安装但未运行：先启动驱动，再拉起 MiniMonitor。
@@ -35,9 +39,9 @@ namespace WinTune
 
                 if (exe.Length == 0) return;
 
-                /* 驱动已经在跑、但温度代理任务被删了：由 WinTune 这个管理员进程静默补建，
+                /* 驱动已经在跑、但温度代理任务被删/被禁用/指向旧目录：由 WinTune 这个管理员进程静默补建，
                    不额外弹 UAC，也不碰 PawnIO 安装。 */
-                if (running && !TaskExists()) BootstrapTask(exe);
+                if (running && !TaskHealthy(exe)) BootstrapTask(exe);
 
                 if (!UiRunning()) StartUi(exe);
             }
@@ -73,9 +77,14 @@ namespace WinTune
             return o.IndexOf("RUNNING", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        private static bool TaskExists()
+        private static bool TaskHealthy(string exe)
         {
-            return Run(Sys("schtasks.exe"), "/Query /TN \"MiniMonitorWidget\"", 8000) == 0;
+            string xml = Capture(Sys("schtasks.exe"), "/Query /TN \"MiniMonitorWidget\" /XML", 8000);
+            if (xml.IndexOf("MiniMonitorWidget", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            if (xml.IndexOf("<Enabled>false</Enabled>", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (xml.IndexOf("--agent", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            string file = Path.GetFileName(exe);
+            return xml.IndexOf(file, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static void BootstrapTask(string exe)

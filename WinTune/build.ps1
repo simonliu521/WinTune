@@ -60,6 +60,20 @@ $argList = @(
     ("/r:" + (Join-Path $rt "System.Runtime.CompilerServices.Unsafe.dll"))
 )
 if (Test-Path $ico) { $argList += ("/win32icon:" + $ico) }
+
+# 4.1) 把任务栏挂件文件嵌进 WinTune.exe，启动时缺文件可直接自愈。
+#      源码目录没有这些构建产物时跳过，不影响主程序编译。
+$bandRoot = Join-Path $root "..\MiniMonitorDeskBand"
+$bandRes = @(
+    @{ File = "MiniMonitorDeskBand.dll"; Name = "WinTune.Band.dll" },
+    @{ File = "MiniMonitorDeskBandHost.exe"; Name = "WinTune.BandHost.exe" },
+    @{ File = "MiniMonitorBandGuard.exe"; Name = "WinTune.BandGuard.exe" }
+)
+foreach ($br in $bandRes) {
+    $f = Join-Path $bandRoot $br.File
+    if (Test-Path $f) { $argList += ("/resource:" + $f + "," + $br.Name) }
+}
+
 Get-ChildItem $src -Filter *.cs | Sort-Object Name | ForEach-Object { $argList += $_.FullName }
 
 & $csc $argList

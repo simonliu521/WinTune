@@ -474,7 +474,7 @@ namespace WinTune
 
             // 任务栏 DeskBand 模式下，“运行中”指的是宿主在跑，不再拿 --agent 温度代理冒充界面
             bool running = deskband ? hostRunning : uiRunning;
-            bool auto = deskband ? MmAutoStartValue("MiniMonitorDeskBandHost") : MmAutoStartValue("MiniMonitor");
+            bool auto = deskband ? MmAutoStartValue("MiniMonitorBandGuard") : MmAutoStartValue("MiniMonitor");
             string exe = FindMiniMonitorExe();
             string widgetExe = deskband ? MmDeskBandHostPath() : exe;
             string effDir = dir.Length > 0 ? dir : DefaultShotDir();
@@ -511,35 +511,40 @@ namespace WinTune
             catch { return false; }
         }
 
-        /// <summary>读 MiniMonitor 自己的开机自启；兼容旧调用，默认看旧悬浮窗键。</summary>
+        /// <summary>读 MiniMonitor 自己的开机自启；DeskBand 模式看静默守卫的启动项。</summary>
         public static bool MmAutoStartGet()
         {
-            return MmAutoStartValue("MiniMonitor");
+            return MmAutoStartValue(MmDeskBandInstalled() ? "MiniMonitorBandGuard" : "MiniMonitor");
         }
 
         /// <summary>开启/关闭开机自启。返回空串表示成功，否则是失败原因。
-        /// 装了 DeskBand 后写 MiniMonitorDeskBandHost，避免又把旧悬浮窗拉起来。</summary>
+        /// DeskBand 模式只写静默守卫，由守卫恢复挂件并拉起宿主。</summary>
         public static string MmAutoStartSet(bool on)
         {
             try
             {
                 bool deskband = MmDeskBandInstalled();
-                string name = deskband ? "MiniMonitorDeskBandHost" : "MiniMonitor";
-                string exe = deskband ? MmDeskBandHostPath() : FindMiniMonitorExe();
+                string name = deskband ? "MiniMonitorBandGuard" : "MiniMonitor";
+                string exe = deskband ? MmDeskBandGuardPath() : FindMiniMonitorExe();
                 using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
                     @"Software\Microsoft\Windows\CurrentVersion\Run"))
                 {
                     if (k == null) return "打不开当前用户的启动项注册表";
                     if (on)
                     {
-                        if (exe.Length == 0) return deskband ? "找不到任务栏挂件宿主，先重新安装 DeskBand" : "找不到 MiniMonitor.exe，先解压完整包";
+                        if (exe.Length == 0) return deskband ? "找不到任务栏守卫，先重新安装 DeskBand" : "找不到 MiniMonitor.exe，先解压完整包";
                         k.SetValue(name, "\"" + exe + "\"", Microsoft.Win32.RegistryValueKind.String);
-                        // DeskBand 模式下清掉旧悬浮窗的 Run 项，防止登录时弹出两个挂件
-                        if (deskband) { try { k.DeleteValue("MiniMonitor", false); } catch { } }
+                        // DeskBand 模式下清掉旧宿主和旧悬浮窗启动项，避免登录时弹确认框或出现两个挂件
+                        if (deskband)
+                        {
+                            try { k.DeleteValue("MiniMonitor", false); } catch { }
+                            try { k.DeleteValue("MiniMonitorDeskBandHost", false); } catch { }
+                        }
                     }
                     else
                     {
                         try { k.DeleteValue(name, false); } catch { }
+                        if (deskband) { try { k.DeleteValue("MiniMonitorDeskBandHost", false); } catch { } }
                     }
                 }
                 return "";
@@ -731,14 +736,26 @@ namespace WinTune
         {
             string host = MmDeskBandHostPath();
             if (host.Length == 0) return false;
-            string dll = Path.Combine(Path.GetDirectoryName(host), "MiniMonitorDeskBand.dll");
-            return File.Exists(dll);
+            string dir = Path.GetDirectoryName(host);
+            string dll = Path.Combine(dir, "MiniMonitorDeskBand.dll");
+            string guard = Path.Combine(dir, "MiniMonitorBandGuard.exe");
+            return File.Exists(dll) && File.Exists(guard);
+        }
+
+        public static string MmDeskBandGuardPath()
+        {
+            string host = MmDeskBandHostPath();
+            if (host.Length == 0) return "";
+            string guard = Path.Combine(Path.GetDirectoryName(host), "MiniMonitorBandGuard.exe");
+            return File.Exists(guard) ? guard : "";
         }
 
         public static bool MmDeskBandHostRunning()
         {
             try
             {
+                foreach (Process p in Process.GetProcessesByName("MiniMonitorBandGuard"))
+                    return true;
                 foreach (Process p in Process.GetProcessesByName("MiniMonitorDeskBandHost"))
                     return true;
             }
@@ -758,16 +775,17 @@ namespace WinTune
 
         private static string StartDeskBandHost()
         {
-            string host = MmDeskBandHostPath();
-            if (host.Length == 0) return Fail("本软件目录里没有 MiniMonitorDeskBand\\MiniMonitorDeskBandHost.exe，重装 DeskBand 版即可");
+            string guard = MmDeskBandGuardPath();
+            if (guard.Length == 0) return Fail("本软件目录里没有 MiniMonitorDeskBand\\MiniMonitorBandGuard.exe，重装完整包即可");
             if (MmDeskBandHostRunning()) return Ok("任务栏挂件已在运行");
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo(host);
+                /* 启动静默守卫，由守卫恢复 DeskBand 并拉起宿主；
+                   不直接启动宿主，否则在不会自动恢复挂件的机器上仍然看不到挂件。 */
+                ProcessStartInfo psi = new ProcessStartInfo("explorer.exe", "\"" + guard + "\"");
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
-                psi.WindowStyle = ProcessWindowStyle.Hidden;
-                psi.WorkingDirectory = Path.GetDirectoryName(host);
+                psi.WorkingDirectory = Path.GetDirectoryName(guard);
                 Process.Start(psi);
                 return Ok("正在启动任务栏挂件");
             }
@@ -778,10 +796,13 @@ namespace WinTune
         {
             try
             {
-                foreach (Process p in Process.GetProcessesByName("MiniMonitorDeskBandHost"))
+                foreach (string name in new string[] { "MiniMonitorBandGuard", "MiniMonitorDeskBandHost" })
                 {
-                    try { p.Kill(); } catch { }
-                    try { p.WaitForExit(1000); } catch { }
+                    foreach (Process p in Process.GetProcessesByName(name))
+                    {
+                        try { p.Kill(); } catch { }
+                        try { p.WaitForExit(1000); } catch { }
+                    }
                 }
             }
             catch { }

@@ -12,10 +12,10 @@ WinTune 是一套面向 Windows 10/11 的系统优化、清理与硬件监控工
 
 | 项目 | 版本 | 说明 |
 |---|---|---|
-| **WinTune** | 1.5.50 | 主程序。WebView2 单文件界面 + C# 引擎，负责扫描、清理、优化、修复、网络诊断和硬件概览。 |
+| **WinTune** | 1.5.51 | 主程序。WebView2 单文件界面 + C# 引擎，负责扫描、清理、优化、修复、网络诊断和硬件概览。 |
 | **MiniMonitor** | 1.6.21 | 任务栏硬件监控与截图工具。可独立运行，也可从 WinTune 启动；包含管理员温度代理、截图编辑器和独立的任务栏 DeskBand 挂件。 |
 
-当前版本：**WinTune 1.5.50 / MiniMonitor 1.6.21**。完整更新记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**WinTune 1.5.51 / MiniMonitor 1.6.21**。完整更新记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### WinTune 功能
 
@@ -32,6 +32,7 @@ WinTune 是一套面向 Windows 10/11 的系统优化、清理与硬件监控工
 - **任务栏硬件条**：显示 CPU 温度/占用、GPU 温度/显存、内存占用、网络上下行速度和日期时间。
 - **独立 DeskBand 挂件**：`MiniMonitorDeskBand` 是单独的 COM 任务栏组件，不依赖 MiniMonitor 主窗口；宿主只负责挂件生命周期和重绘。
 - **静默守卫**：`MiniMonitorBandGuard` 在登录后等待 Explorer，调用 `ITrayDeskBand.ShowDeskBand` 恢复挂件，并在后台自动点掉 Windows 的“是否显示工具栏”确认框，随后拉起 DeskBand 宿主。
+- **启动自愈**：WinTune 每次启动检查挂件 DLL、宿主、守卫和启动项；缺失时从主程序内嵌资源恢复，不弹窗、不重启 Explorer，也不依赖单独的修复工具。
 - **右键菜单**：开机自启、打开 WinTune、清理内存、截图设置、版本和退出。
 - **截图工具**：支持 `Alt+A` 截图、框选、标注、颜色和线条编辑；截图设置与保存目录可调整。
 - **温度代理**：管理员权限的静默代理写入 CPU 温度共享内存；界面关闭不会结束代理，心跳丢失时自动重建界面。
@@ -60,7 +61,7 @@ MiniMonitor 任务栏硬件条：CPU/GPU 温度、占用、内存和网络速度
 - `WinTune/README.txt`：原始功能说明与版本记录
 - `WinTune/BCU-README.md`：BCU 4.16 卸载引擎的放置方式与许可证说明
 - `MiniMonitor`：MiniMonitor 源码、截图/录屏模块、温度代理、构建脚本与图标
-- `MiniMonitorDeskBand`：任务栏 COM DeskBand、宿主、静默守卫与启动修复器源码
+- `MiniMonitorDeskBand`：任务栏 COM DeskBand、宿主和静默守卫源码；启动自愈在主程序 `WinTune/src/DeskBandRepair.cs`
 
 ### 构建说明
 
@@ -70,6 +71,7 @@ MiniMonitor 任务栏硬件条：CPU/GPU 温度、占用、内存和网络速度
 - BCU 卸载引擎不提交到源码仓库；发布完整包时把 `BCUninstaller_4.16_portable.zip` 解压到程序根目录的 `BCU` 文件夹。放置方式见 `WinTune/BCU-README.md`。
 - MiniMonitor 编译需要 `LibreHardwareMonitorLib.dll`、`System.Buffers.dll`、`System.Memory.dll`、`System.Runtime.CompilerServices.Unsafe.dll` 等同目录依赖。
 - 构建脚本保留了作者本地环境的依赖路径，使用前请按自己的目录调整。
+- 发布安装器源码在 `Installer/`：`Setup.cs` 负责解压、替换、校验和启动；`build.ps1` 负责把 payload 嵌进单文件安装器。安装流程自身会核对关键文件，启动流程由 `WinTune/src/DeskBandRepair.cs` 继续兜底，不再使用独立修复器。
 - 发布的完整运行包不包含在本仓库中，可在 Releases 或本地发布包中获取。
 
 ### 说明
@@ -88,10 +90,10 @@ WinTune is a Windows 10/11 system optimization, cleanup, and hardware monitoring
 
 | Project | Version | Description |
 |---|---|---|
-| **WinTune** | 1.5.50 | Main application. A WebView2 single-page UI plus a C# engine for scanning, cleanup, optimization, repair, network diagnostics, and hardware overview. |
+| **WinTune** | 1.5.51 | Main application. A WebView2 single-page UI plus a C# engine for scanning, cleanup, optimization, repair, network diagnostics, and hardware overview. |
 | **MiniMonitor** | 1.6.21 | Taskbar hardware monitor and screenshot tool. Runs independently or from WinTune; includes an elevated temperature agent, screenshot editor and a standalone taskbar DeskBand. |
 
-Current release: **WinTune 1.5.50 / MiniMonitor 1.6.21**. See [CHANGELOG.md](CHANGELOG.md) for the full history.
+Current release: **WinTune 1.5.51 / MiniMonitor 1.6.21**. See [CHANGELOG.md](CHANGELOG.md) for the full history.
 
 ### WinTune features
 
@@ -108,6 +110,7 @@ Current release: **WinTune 1.5.50 / MiniMonitor 1.6.21**. See [CHANGELOG.md](CHA
 - **Taskbar hardware bar**: CPU temperature/usage, GPU temperature/VRAM, memory usage, network throughput, date and time.
 - **Standalone DeskBand**: `MiniMonitorDeskBand` is a separate COM taskbar component independent of the MiniMonitor window; its host only manages the band lifetime and redraws.
 - **Silent guard**: `MiniMonitorBandGuard` waits for Explorer after logon, calls `ITrayDeskBand.ShowDeskBand` to restore the band, dismisses the Windows “show toolbar?” confirmation in the background, then starts the DeskBand host.
+- **Startup self-heal**: WinTune checks the band DLL, host, guard and startup entry on every launch. Missing files are restored from resources embedded in the main executable, without dialogs, Explorer restarts, or a separate repair tool.
 - **Context menu**: Start with Windows, open WinTune, clean memory, screenshot settings, version and exit.
 - **Screenshot tool**: `Alt+A` capture, region selection, annotations, colors and line editing; configurable save folder.
 - **Temperature agent**: A silent elevated agent publishes CPU temperature to shared memory; closing the UI does not terminate it, and the UI is recreated if its heartbeat is lost.
@@ -135,7 +138,7 @@ MiniMonitor taskbar bar: CPU/GPU temperatures, usage, memory and network through
 - `WinTune/build.ps1`: WinTune csc build script
 - `WinTune/README.txt`: Original feature notes and changelog
 - `MiniMonitor`: MiniMonitor source, screenshot/recording modules, temperature agent, build script and icons
-- `MiniMonitorDeskBand`: taskbar COM DeskBand, host, silent guard and startup repair source
+- `MiniMonitorDeskBand`: taskbar COM DeskBand, host and silent guard source; startup self-heal lives in `WinTune/src/DeskBandRepair.cs`
 
 ### Build notes
 
@@ -145,6 +148,7 @@ The project is compiled with the Windows built-in `.NET Framework` `csc.exe`; no
 - The BCU engine is not committed to the source repository. For a full release, extract `BCUninstaller_4.16_portable.zip` into a `BCU` folder next to the program. See `WinTune/BCU-README.md`.
 - MiniMonitor compilation needs `LibreHardwareMonitorLib.dll`, `System.Buffers.dll`, `System.Memory.dll`, `System.Runtime.CompilerServices.Unsafe.dll` and other files in the same directory.
 - The build scripts retain the author's local dependency paths; adjust them for your own directory before building.
+- The installer source is in `Installer/`: `Setup.cs` extracts, replaces, verifies and starts the app; `build.ps1` embeds the payload into a single-file setup. The install flow verifies critical files itself, and `WinTune/src/DeskBandRepair.cs` self-heals at startup, so no separate repair tool is used.
 - The complete runnable package is not included in this repository; use Releases or a local package.
 
 ### Notes
