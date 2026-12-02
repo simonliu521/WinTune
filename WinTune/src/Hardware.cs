@@ -543,8 +543,11 @@ namespace WinTune
                     }
                     else
                     {
+                        // 关闭自启时把三种历史启动项一起清掉，避免“关了还在开机启动”
                         try { k.DeleteValue(name, false); } catch { }
-                        if (deskband) { try { k.DeleteValue("MiniMonitorDeskBandHost", false); } catch { } }
+                        try { k.DeleteValue("MiniMonitorBandGuard", false); } catch { }
+                        try { k.DeleteValue("MiniMonitorDeskBandHost", false); } catch { }
+                        try { k.DeleteValue("MiniMonitor", false); } catch { }
                     }
                 }
                 return "";
