@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 
 // 温度共享内存：管理员代理进程写，普通权限的界面进程读。

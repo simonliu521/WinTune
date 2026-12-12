@@ -1659,6 +1659,9 @@ function onUpdResult(m){
   /* 跟空间清理串在一起执行时，等这一步做完再弹总的完成窗 */
   if(S.execParts){
     var base = S.execParts; S.execParts = null;
+    /* 串行链跑完必须把执行标志放开，否则完成窗里的「完成」按钮被 closeModal 的
+       S.exec 拦截，用户点不动，卡在最后一步 */
+    S.exec = false;
     showCleanDone(base, m);
   }
 }

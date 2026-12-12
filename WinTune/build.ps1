@@ -79,10 +79,10 @@ Get-ChildItem $src -Filter *.cs | Sort-Object Name | ForEach-Object { $argList +
 & $csc $argList
 if ($LASTEXITCODE -ne 0) { "编译失败，退出码 $LASTEXITCODE"; exit 1 }
 
-# 5) 自检：界面、配置、运行依赖是否齐全
-$need = @("WinTune.exe", "WinTune.config", "app\index.html", "MiniMonitor\MiniMonitor.exe")
+# 5) 自检：界面、配置、运行依赖是否齐全（MiniMonitor 在本目录的上一级，别写成 WinTune\MiniMonitor）
+$need = @("WinTune.exe", "WinTune.config", "app\index.html", "..\MiniMonitor\MiniMonitor.exe", "..\MiniMonitorDeskBand\MiniMonitorDeskBand.dll")
 foreach ($n in $need) {
-    if (-not (Test-Path (Join-Path $root $n))) { "缺少必要文件：" + $n }
+    if (-not (Test-Path (Join-Path $root $n))) { "缺少必要文件：" + $n + "（先跑仓库根目录的 build-all.ps1，它会按顺序编好）" }
 }
 $dllCount = (Get-ChildItem $rt -Filter *.dll).Count
 

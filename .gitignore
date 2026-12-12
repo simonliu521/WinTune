@@ -37,3 +37,12 @@ WinTune/BCU/
 # 系统与诊断输出
 *.csv
 *.txt.bak
+
+# 依赖包：第三方二进制随仓库走，否则 clone 后不可构建（见 deps\README.md）
+!deps/
+!deps/**/*.dll
+!deps/**/*.exe
+!deps/**/*.config
+!deps/**/*.txt
+!deps/**/*.ico
+!deps/**/*.png
