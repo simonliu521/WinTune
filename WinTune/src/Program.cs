@@ -57,6 +57,7 @@ namespace WinTune
         [STAThread]
         public static void Main(string[] args)
         {
+            MainForm.Boot.Restart();
             AppDomain.CurrentDomain.AssemblyResolve += ResolveRuntimeAssembly;
             InitRuntimeDir();
 

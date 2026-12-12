@@ -1103,6 +1103,16 @@ var OV = { hw: null, mm: null, deps: null, busy: false };
 /* 启动过渡层撤除条件：init 结构画完 + 至少一帧真实的 CPU 温度/内存数据画上去。
    native 侧还有 9 秒兜底，传感器读不到时不会把遮罩卡死。 */
 var UI_READY = { init: false, hw: false, sent: false };
+/* 机器没有温度传感器（虚拟机 / 部分笔记本）或传感器直接读取失败时，
+   再等不会等出数据来，给它 450ms 补一帧的机会就放行，
+   不再让启动层空等到 native 的兜底超时。 */
+var hwGrace = null;
+function hwGraceReady(){
+  if(UI_READY.sent || hwGrace) return;
+  hwGrace = setTimeout(function(){
+    if(!UI_READY.sent){ UI_READY.hw = true; uiMaybeReady(); }
+  }, 450);
+}
 function uiMaybeReady(){
   if(UI_READY.sent || !UI_READY.init || !UI_READY.hw) return;
   UI_READY.sent = true;
@@ -2013,6 +2023,7 @@ function onHw(o){
         esc((o && o.err) || "未知原因，可能缺少管理员权限或驱动未加载") + '</div></div>';
     }
     renderOverviewKpi();
+    hwGraceReady();
     return;
   }
   var sig = hwSigOf(o);
@@ -2026,6 +2037,8 @@ function onHw(o){
   if(o.memTotalMb > 0 && (o.cpuTemp > 0 || (S.sys && S.sys.admin === false))){
     UI_READY.hw = true;
     uiMaybeReady();
+  }else if(o.memTotalMb > 0){
+    hwGraceReady();
   }
 }
 

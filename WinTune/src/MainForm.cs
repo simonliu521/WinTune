@@ -36,6 +36,9 @@ namespace WinTune
         private volatile bool cancelScan;
         private List<CleanItem> lastScan = new List<CleanItem>();
 
+        /* 启动计时：性能基线与回归都读这一条，避免每次现测口径不一致 */
+        internal static readonly System.Diagnostics.Stopwatch Boot = System.Diagnostics.Stopwatch.StartNew();
+
         public MainForm()
         {
             Text = "WinTune · 系统优化与清理";
@@ -167,7 +170,7 @@ namespace WinTune
                 try { readyTimer.Stop(); readyTimer.Dispose(); } catch { }
             }
             readyTimer = new System.Windows.Forms.Timer();
-            readyTimer.Interval = 9000;
+            readyTimer.Interval = 4000;
             readyTimer.Tick += delegate
             {
                 readyTimer.Stop();
@@ -188,6 +191,7 @@ namespace WinTune
             if (splash == null) return;
             try { splash.SetStatus(status); } catch { }
             try { splash.Finish(); } catch { }
+            Log.Info("ui", "首屏就绪（" + status + "）耗时 " + Boot.ElapsedMilliseconds + " ms");
         }
 
         private void AfterInit(Task t)
