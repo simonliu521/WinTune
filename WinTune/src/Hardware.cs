@@ -220,9 +220,17 @@ namespace WinTune
 
         /* fast=true：只读 CPU / 内存 / 显卡 / 逻辑盘这些便宜的量，
            主板与硬盘传感器、风扇、温度表留到慢帧再扫，给 1 秒 3 次的刷新省开销 */
-        public static string SampleJson(bool fast)
+
+        public static string SampleJson(bool fast) { return SampleCore(fast, false); }
+
+        /* 轻量首帧：完全不碰传感器。LibreHardwareMonitor 首次 Open 要三秒多，
+           而首屏只需要内存、逻辑盘、CPU 型号这些系统接口就能画出来，
+           温度和风扇交给后台预热好之后的帧补。 */
+        public static string QuickJson() { return SampleCore(true, true); }
+
+        private static string SampleCore(bool fast, bool noSensors)
         {
-            Ensure();
+            if (!noSensors) Ensure();
 
             string cpuName = "";
             double cpuLoad = -1, cpuTemp = -1, cpuPower = -1, cpuClock = -1;

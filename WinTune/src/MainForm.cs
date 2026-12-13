@@ -245,6 +245,22 @@ namespace WinTune
                 ArmReadyFallback();
                 core.Navigate("https://winapp.local/index.html");
                 Log.Info("ui", "界面已加载");
+
+                /* 轻量首帧：先用系统接口把内存、逻辑盘、CPU 型号发过去，
+                   前端几百毫秒就能画上真实数字；传感器（要三秒多才能 Open）
+                   在后台线程里预热，好了之后的帧再把温度和风扇补上。 */
+                Thread warm = new Thread(delegate ()
+                {
+                    try
+                    {
+                        string quick = Hardware.QuickJson();
+                        if (quick.Length > 0) Send(quick);
+                    }
+                    catch (Exception ex) { Log.Warn("hw", "轻量首帧失败：" + ex.Message); }
+                    try { Hardware.SampleJson(true); } catch { }
+                });
+                warm.IsBackground = true;
+                warm.Start();
             }
             catch (Exception ex)
             {

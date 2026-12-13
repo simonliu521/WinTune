@@ -2037,7 +2037,9 @@ function onHw(o){
   /* 温度、内存都已经进了 DOM，才允许启动层退出。
      非管理员模式读不到 CPU 温度，不能因此让过渡层一直等到超时：
      内存已经出来、界面也标明“需要管理员运行”时即可进入。 */
-  if(o.memTotalMb > 0 && (o.cpuTemp > 0 || (S.sys && S.sys.admin === false))){
+  if(o.memTotalMb > 0 && (o.cpuTemp > 0 || o.fast || (S.sys && S.sys.admin === false))){
+    /* o.fast 是 native 刻意不带温度的轻量首帧：内存已经有数就直接放行，
+       别再为等温度把首屏压在遮罩后面 */
     UI_READY.hw = true;
     uiMaybeReady();
   }else if(o.memTotalMb > 0){
