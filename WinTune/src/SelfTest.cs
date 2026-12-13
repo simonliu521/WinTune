@@ -83,6 +83,44 @@ namespace WinTune
             sb.AppendLine("  通过 " + goodPass + "/" + good.Length);
             sb.AppendLine();
 
+            /* 1.5.55：路径字符串在 Temp 里，但中间某一级是指向系统目录的联接点，
+               旧的“只看目标自身”拦不住，这里必须靠 ReparseBlocker 拒绝。 */
+            sb.AppendLine("[Guard 重解析点自检]");
+            {
+                string jbad = Path.Combine(temp, "wt_junc_bad");
+                string jok = Path.Combine(temp, "wt_junc_ok");
+                string real = Path.Combine(temp, "wt_junc_real");
+                string sys32 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32");
+                try
+                {
+                    if (Directory.Exists(jbad)) Directory.Delete(jbad, false);
+                    if (Directory.Exists(jok)) Directory.Delete(jok, false);
+                    if (!Directory.Exists(real)) Directory.CreateDirectory(real);
+
+                    RunCmd("cmd.exe", "/c mklink /J \"" + jbad + "\" \"" + sys32 + "\"");
+                    RunCmd("cmd.exe", "/c mklink /J \"" + jok + "\" \"" + real + "\"");
+
+                    string reason;
+                    bool a1 = Guard.CanDelete(Path.Combine(jbad, "notepad.exe"), roots, false, out reason);
+                    sb.AppendLine((a1 ? "  !! 放行（缺陷）：" : "  拒绝 ✔  ") + "Temp 联接点→System32  ← " + reason);
+
+                    bool a2 = Guard.CanDelete(Path.Combine(jok, "junk.tmp"), roots, false, out reason);
+                    sb.AppendLine((a2 ? "  允许 ✔  " : "  !! 拒绝（缺陷）：") + "Temp 内互指联接点  ← " + reason);
+
+                    string tgt = Guard.ReparseTarget(jbad);
+                    sb.AppendLine("  联结点目标解析=" + (tgt.Length > 0 ? tgt : "(读不到)"));
+                    sb.AppendLine((!a1 && a2 ? "  通过 ✔" : "  未通过 ✘"));
+                }
+                catch (Exception ex) { sb.AppendLine("  自检异常：" + ex.Message); }
+                finally
+                {
+                    try { if (Directory.Exists(jbad)) Directory.Delete(jbad, false); } catch { }
+                    try { if (Directory.Exists(jok)) Directory.Delete(jok, false); } catch { }
+                    try { if (Directory.Exists(real)) Directory.Delete(real, true); } catch { }
+                }
+            }
+            sb.AppendLine();
+
             sb.AppendLine("[扫描计划与大小]");
             List<CleanItem> plan = Scanner.BuildPlan();
             foreach (CleanItem it in plan)
@@ -418,6 +456,24 @@ namespace WinTune
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, "selftest.log");
             File.WriteAllText(file, sb.ToString(), Encoding.UTF8);
+        }
+    private static void RunCmd(string exe, string args)
+        {
+            try
+            {
+                ProcessStartInfo si = new ProcessStartInfo(exe, args);
+                si.UseShellExecute = false;
+                si.CreateNoWindow = true;
+                si.RedirectStandardOutput = true;
+                si.RedirectStandardError = true;
+                using (Process p = Process.Start(si))
+                {
+                    p.StandardOutput.ReadToEnd();
+                    p.StandardError.ReadToEnd();
+                    p.WaitForExit();
+                }
+            }
+            catch (Exception ex) { Log.Warn("selftest", "run " + exe + " 失败：" + ex.Message); }
         }
     }
 }

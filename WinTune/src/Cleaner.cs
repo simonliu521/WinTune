@@ -485,8 +485,13 @@ namespace WinTune
                     p.StandardOutput.ReadToEnd();
                     p.StandardError.ReadToEnd();
                     p.WaitForExit();
+                    /* 只看“文件在不在”不够：reg.exe 失败时也会留下一个空壳文件，
+                       以前这种半截备份会被当成成功，回滚时才发现是空的。 */
+                    if (p.ExitCode != 0) return "";
                 }
-                return File.Exists(file) ? file : "";
+                if (!File.Exists(file)) return "";
+                if (new FileInfo(file).Length < 64) return "";
+                return file;
             }
             catch (Exception ex)
             {

@@ -585,16 +585,23 @@ namespace WinTune
             return map;
         }
 
-        private static void AppendState(string id, RegOp op, string cur)
+        private static bool AppendState(string id, RegOp op, string cur)
         {
             try
             {
                 using (StreamWriter w = new StreamWriter(StateFile(), true, Encoding.UTF8))
                 {
                     w.WriteLine(id + "\t" + op.Hive + "\t" + op.Path + "\t" + op.Name + "\t" + cur);
+                    w.Flush();
                 }
+                return true;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                /* 记录失败还照写注册表，等于把“可回滚”这个承诺丢了，所以由调用方中止这条。 */
+                Log.Warn("tweak", "回滚记录写入失败：" + ex.Message);
+                return false;
+            }
         }
 
         private static string CurKind(RegOp op)
@@ -664,19 +671,26 @@ namespace WinTune
             foreach (Tweak t in todo)
             {
                 bool good = true;
+                string why = "写入失败";
                 foreach (RegOp op in t.Ops)
                 {
                     string skey = t.Id + "|" + op.Hive + "|" + op.Path + "|" + op.Name;
                     if (!state.ContainsKey(skey))
                     {
                         string cur = CurKind(op);
-                        AppendState(t.Id, op, cur);
+                        /* 先落盘原值再动系统：写不进去就不动这条，宁可少改一项，不能改了没法回滚。 */
+                        if (!AppendState(t.Id, op, cur))
+                        {
+                            good = false;
+                            why = "无法保存回滚记录，已跳过写入";
+                            break;
+                        }
                         state[skey] = cur;
                     }
                     if (!WriteOp(op)) { good = false; }
                 }
                 if (good) { ok++; Emit(onEvent, "ok", t, "已应用"); }
-                else { fail++; fails.Add(t.Name); Emit(onEvent, "fail", t, "写入失败"); }
+                else { fail++; fails.Add(t.Name); Emit(onEvent, "fail", t, why); }
             }
 
             return new JB()
