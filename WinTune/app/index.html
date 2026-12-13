@@ -742,6 +742,160 @@ body.kb button:focus-visible,body.kb input:focus-visible{outline:2px solid var(-
 
 /* —— 减少动态：尊重系统设置 —— */
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ===================================================================
+   1.6.2 交互质感层：按钮、菜单、开关的“手感”
+
+   口径来自桌面软件交互规范，不是凭感觉调参：
+   · 时间：按压/悬停 100–160ms，弹层 150–250ms，抽屉 260ms；一律不进 300ms 以上
+   · 曲线：进场用强 ease-out（0.23,1,0.32,1），位移用强 in-out；UI 上不用 ease-in
+   · 按压：缩放 0.98 + 下移 1px + 阴影压低；松手回稳带一点过冲
+   · 弹层：从触发它的那一侧长出来，不是从中心放大（弹窗例外，它没有锚点）
+   · 悬停只做“更亮一档 + 抬起 1px”，不做位移大、不做彩色发光
+   =================================================================== */
+:root{
+  --dur-1:110ms;           /* 按压、开关、行悬停 */
+  --dur-2:160ms;           /* 按钮悬停、卡片抬起 */
+  --dur-3:200ms;           /* 弹层、提示 */
+  --dur-4:260ms;           /* 抽屉 */
+  --ease-out:cubic-bezier(.23,1,.32,1);
+  --ease-move:cubic-bezier(.77,0,.175,1);
+  --ease-drawer:cubic-bezier(.32,.72,0,1);
+  --ease-snap:cubic-bezier(.34,1.56,.64,1);
+  --gloss:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0) 48%);
+}
+
+/* —— 按钮：底子抬 1px、按下沉 1px，主按钮带一层顶部高光 —— */
+.btn{position:relative;overflow:hidden;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;
+  gap:6px;min-height:30px;line-height:16px;white-space:nowrap;font-weight:500;
+  background:linear-gradient(180deg,#232c38,#1d242e);border:1px solid #333e4c;
+  box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 1px 2px rgba(0,0,0,.35);
+  transition:background var(--dur-2) var(--ease-out),border-color var(--dur-2) var(--ease-out),
+             box-shadow var(--dur-2) var(--ease-out),transform var(--dur-1) var(--ease-out),color var(--dur-2) var(--ease-out)}
+.btn::before{content:"";position:absolute;inset:0 0 auto 0;height:50%;background:var(--gloss);pointer-events:none;opacity:.7}
+.btn:hover{background:linear-gradient(180deg,#2a3441,#222a35);border-color:#46525f;
+  box-shadow:0 1px 0 rgba(255,255,255,.07) inset,0 4px 12px rgba(0,0,0,.30)}
+.btn:active{transform:translateY(1px) scale(.985);transition-duration:60ms;
+  background:#1b222b;box-shadow:0 1px 0 rgba(255,255,255,.03) inset,0 1px 2px rgba(0,0,0,.4),0 0 0 1px rgba(0,0,0,.2) inset}
+.btn.pri{background:linear-gradient(180deg,#3f7ce4,#2b64cd);border-color:#2f6cd8;color:#fff;
+  box-shadow:0 1px 0 rgba(255,255,255,.22) inset,0 4px 12px rgba(43,100,205,.34)}
+.btn.pri:hover{background:linear-gradient(180deg,#4b8bf0,#3170dc);border-color:#3a78e0;
+  box-shadow:0 1px 0 rgba(255,255,255,.26) inset,0 7px 20px rgba(43,100,205,.42)}
+.btn.pri:active{background:linear-gradient(180deg,#3168cc,#2859b3);
+  box-shadow:0 2px 6px rgba(20,50,110,.45) inset,0 1px 2px rgba(0,0,0,.3)}
+.btn.ghost{background:transparent;box-shadow:none}
+.btn.ghost::before{display:none}
+.btn.ghost:hover{background:rgba(255,255,255,.055);border-color:var(--line)}
+.btn.ghost:active{background:rgba(255,255,255,.08)}
+.btn.danger{background:linear-gradient(180deg,#e85257,#d13f44);border-color:#c9383d;
+  box-shadow:0 1px 0 rgba(255,255,255,.2) inset,0 4px 12px rgba(200,50,55,.28)}
+.btn.danger:hover{background:linear-gradient(180deg,#f25c61,#dc474c);border-color:#e04c51}
+.btn.icon{width:30px;padding:0;color:var(--muted)}
+.btn.icon:hover{color:var(--text)}
+.btn[disabled],.btn.dis{opacity:.45;cursor:not-allowed;box-shadow:none;transform:none!important;
+  background:linear-gradient(180deg,#20272f,#1a212a);border-color:#2c3541;color:var(--dim)}
+.btn[disabled]:hover,.btn.dis:hover{border-color:#2c3541;box-shadow:none}
+
+/* 小号按钮（打开目录、依据）跟着同一套手感，只是更矮 */
+.mini{position:relative;overflow:hidden;transition:background var(--dur-2) var(--ease-out),border-color var(--dur-2) var(--ease-out),
+  color var(--dur-2) var(--ease-out),transform var(--dur-1) var(--ease-out)}
+.mini:hover{transform:translateY(-1px)}
+.mini:active{transform:translateY(0) scale(.98)}
+
+/* —— 点击波纹：从指针落点扩散，裁在按钮圆角内，420ms 淡出 —— */
+.rp{position:absolute;border-radius:50%;pointer-events:none;z-index:0;mix-blend-mode:screen;
+  background:radial-gradient(circle,rgba(255,255,255,.22),rgba(255,255,255,0) 70%);
+  transform:translate(-50%,-50%) scale(0);opacity:.9;
+  animation:rpOut 420ms var(--ease-out) forwards}
+.btn.pri .rp,.btn.danger .rp{background:radial-gradient(circle,rgba(255,255,255,.30),rgba(255,255,255,0) 70%)}
+@keyframes rpOut{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+
+/* —— 左侧导航：悬停轻推 2px，当前项那道竖标用伪元素做，切换时不会闪 —— */
+.navitem{position:relative;overflow:hidden;transition:background var(--dur-2) var(--ease-out),color var(--dur-2) var(--ease-out),
+  transform var(--dur-1) var(--ease-out)}
+.navitem .ico{transition:color var(--dur-2) var(--ease-out),transform var(--dur-2) var(--ease-out)}
+.navitem:hover{transform:translateX(2px)}
+.navitem:hover .ico{transform:translateY(-.5px)}
+.navitem:active{transform:translateX(2px) scale(.99)}
+.navitem.on{transform:none;background:linear-gradient(90deg,rgba(79,141,255,.18),rgba(79,141,255,.07))}
+.navitem.on::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;border-radius:2px;
+  background:linear-gradient(180deg,var(--accent-hi),var(--accent));box-shadow:0 0 8px rgba(79,141,255,.55)}
+.navitem.on::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(255,255,255,.05),transparent 60%);pointer-events:none}
+
+/* —— 分段控件：外框是凹槽，选中块浮起来；选中块和凹槽共用同一副圆角 —— */
+.seg2{position:relative;display:inline-flex;gap:2px;padding:3px;background:#0f141a;
+  border:1px solid var(--line);border-radius:calc(var(--r-sm) + 3px);
+  box-shadow:0 1px 2px rgba(0,0,0,.45) inset,0 1px 0 rgba(255,255,255,.03)}
+.seg2 button{border-radius:var(--r-xs);padding:5px 12px;border:1px solid transparent;background:transparent;
+  transition:background var(--dur-2) var(--ease-out),color var(--dur-2) var(--ease-out),
+             box-shadow var(--dur-2) var(--ease-out),transform var(--dur-1) var(--ease-out)}
+.seg2 button:hover{color:var(--text);background:rgba(255,255,255,.045)}
+.seg2 button:active{transform:scale(.97)}
+.seg2 button.on{background:linear-gradient(180deg,#333f4f,#29323e);border-color:#42505f;color:#fff;font-weight:600;
+  box-shadow:0 1px 0 rgba(255,255,255,.10) inset,0 2px 6px rgba(0,0,0,.35)}
+
+/* —— 开关：滑块带一点过冲，开的时候轨道点亮 —— */
+.switch{transition:background var(--dur-2) var(--ease-out),box-shadow var(--dur-2) var(--ease-out)}
+.switch::after{transition:transform var(--dur-3) var(--ease-snap),background var(--dur-2) var(--ease-out),box-shadow var(--dur-2) var(--ease-out)}
+.switch:active::after{width:20px}
+.switch.on{background:linear-gradient(180deg,#3a76dd,#2b64cd);box-shadow:0 1px 3px rgba(0,0,0,.35) inset,0 0 12px rgba(79,141,255,.35)}
+.switch.on::after{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+
+/* —— 复选框：勾上去弹一下，取消时缩回去 —— */
+.ck{transition:background var(--dur-2) var(--ease-out),border-color var(--dur-2) var(--ease-out),
+  box-shadow var(--dur-2) var(--ease-out),transform var(--dur-1) var(--ease-snap)}
+.ck:active{transform:scale(.88)}
+.ck.on{transform:scale(1);box-shadow:0 0 0 3px rgba(79,141,255,.16),0 1px 0 rgba(255,255,255,.18) inset}
+
+/* —— 可点卡片：抬 2px，右侧箭头自己往前挪 3px —— */
+.qcard{transition:transform var(--dur-2) var(--ease-out),border-color var(--dur-2) var(--ease-out),
+  box-shadow var(--dur-2) var(--ease-out),background var(--dur-2) var(--ease-out)}
+.qcard:hover{transform:translateY(-2px)}
+.qcard:active{transform:translateY(0) scale(.995)}
+.qcard .ar{transition:transform var(--dur-2) var(--ease-out),color var(--dur-2) var(--ease-out)}
+.qcard:hover .ar{transform:translateX(3px);color:var(--text-2)}
+.preset:active{transform:translateY(0) scale(.995)}
+
+/* —— 列表行：悬停只提一档亮度，选中那条保持蓝标，不跟着动 —— */
+.tline,.crow,.approw2,.evrow,.rghead{transition:background var(--dur-1) var(--ease-out),box-shadow var(--dur-2) var(--ease-out)}
+.thead2,.apphead{box-shadow:0 1px 0 rgba(0,0,0,.45),0 8px 14px -10px rgba(0,0,0,.65)}
+
+/* —— 输入：聚焦时边框和柔光一起亮，不是突然跳 —— */
+.searchbox,.sbox{transition:border-color var(--dur-2) var(--ease-out),box-shadow var(--dur-2) var(--ease-out),background var(--dur-2) var(--ease-out)}
+.searchbox:hover,.sbox:hover{border-color:var(--line-strong)}
+
+/* —— 抽屉：从右边缘滑，用抽屉专用曲线；背后压一层薄纱，视线只留在详情上 —— */
+.drawer{transition:transform var(--dur-4) var(--ease-drawer)}
+.scrim{position:fixed;inset:0;z-index:38;background:rgba(5,8,12,.44);backdrop-filter:blur(1px);
+  opacity:0;pointer-events:none;transition:opacity var(--dur-3) var(--ease-out)}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer .dh button{border-radius:var(--r-xs);padding:2px 6px;color:var(--dim);
+  transition:background var(--dur-2) var(--ease-out),color var(--dur-2) var(--ease-out)}
+.drawer .dh button:hover{background:rgba(255,255,255,.07);color:var(--text)}
+
+/* —— 弹窗：遮罩淡入，内容从 0.97 弹到 1；弹窗没有锚点，所以居中缩放是对的 —— */
+.modal.open{animation:fadeIn var(--dur-3) var(--ease-out)}
+.modal.open .mbox{animation:popIn var(--dur-3) var(--ease-out);transform-origin:center}
+.mh button{border-radius:var(--r-xs);padding:2px 7px;color:var(--dim);
+  transition:background var(--dur-2) var(--ease-out),color var(--dur-2) var(--ease-out)}
+.mh button:hover{background:rgba(255,255,255,.08);color:var(--text)}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes popIn{from{opacity:0;transform:translateY(6px) scale(.975)}to{opacity:1;transform:none}}
+
+/* —— 提示条：从下往上冒出来一点，多条自动往上叠，撤的时候缩回去 —— */
+.toastbox{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:70;
+  display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.toastbox .toast{position:static;transform:none;animation:toastIn var(--dur-3) var(--ease-out);
+  transition:opacity var(--dur-2) var(--ease-out),transform var(--dur-2) var(--ease-out)}
+.toastbox .toast.out{opacity:0;transform:translateY(6px) scale(.98)}
+@keyframes toastIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+
+/* —— 键盘焦点：只在 Tab 走位时出现，2px 环、贴圆角 —— */
+body.kb .btn:focus-visible,body.kb .mini:focus-visible,body.kb .navitem:focus-visible,body.kb .seg2 button:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px;border-radius:inherit}
+
+/* —— 触屏/无悬停设备：去掉所有悬停位移，免得手指一碰就抖 —— */
+@media (hover:none){.btn:hover,.mini:hover,.qcard:hover,.preset:hover,.navitem:hover{transform:none}}
 </style>
 </head>
 <body>
@@ -961,6 +1115,7 @@ body.kb button:focus-visible,body.kb input:focus-visible{outline:2px solid var(-
           <button class="btn pri" id="tuneApplyBtn" onclick="doTweakApply('tune')">应用</button>
         </div>
 
+        <div class="scrim" id="scrim" onclick="closeTuneDrawer()"></div>
         <aside class="drawer" id="tuneDrawer">
           <div class="dh"><b id="tuneDrawerTitle">详情</b><button onclick="closeTuneDrawer()">✕</button></div>
           <div class="db" id="tuneDrawerBody"></div>
@@ -1234,6 +1389,27 @@ body.kb button:focus-visible,body.kb input:focus-visible{outline:2px solid var(-
     if(e.key==='Tab'||e.key==='ArrowUp'||e.key==='ArrowDown') document.body.classList.add('kb');
   },true);
   document.addEventListener('mousedown',function(){ document.body.classList.remove('kb'); },true);
+})();
+
+/* 点击波纹（1.6.2）：从指针落点扩散一圈柔光，420ms 自己收掉。
+   只挂在按钮类元素上；系统开了“减少动态”就完全不做，别跟无障碍设置对着干。 */
+(function(){
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) return;
+  var sel = '.btn, .mini, .seg2 button, .navitem';
+  document.addEventListener('pointerdown', function(e){
+    var el = e.target && e.target.closest ? e.target.closest(sel) : null;
+    if (!el || el.disabled) return;
+    var r = el.getBoundingClientRect();
+    var size = Math.max(r.width, r.height) * 2;
+    var d = document.createElement('span');
+    d.className = 'rp';
+    d.style.width = d.style.height = size + 'px';
+    d.style.left = (e.clientX - r.left) + 'px';
+    d.style.top = (e.clientY - r.top) + 'px';
+    el.appendChild(d);
+    setTimeout(function(){ if (d.parentNode) d.parentNode.removeChild(d); }, 460);
+  }, true);
 })();
 </script>
 <script>
@@ -2549,7 +2725,7 @@ function onDeps(d){
     h += '<div class="kv"><span>' + it.n + ' <i style="color:var(--dim);font-style:normal">' + it.d + '</i></span>' +
       (ok ? '<b style="color:var(--ok)">已就绪</b>' : '<b style="color:var(--warn)">自动补装中</b>') + '</div>';
   });
-  h += '<div class="kv"><span>软件版本</span><b>' + esc((S.sys && S.sys.version) || "1.6.1") + '</b></div>';
+  h += '<div class="kv"><span>软件版本</span><b>' + esc((S.sys && S.sys.version) || "1.6.2") + '</b></div>';
   box.innerHTML = h;
 }
 
@@ -2830,8 +3006,12 @@ function openTuneDrawer(id){
     '<h5>撤销时会做什么</h5>' +
     '<p style="color:#8b97a6">写回原值或删除该值。原值在写入前已记入本地备份与 tweaks\\state.tsv；把这一项的开关关掉，再点底部「应用」，才会真正恢复。</p>';
   $("tuneDrawer").classList.add("open");
+  var sc = $("scrim"); if(sc) sc.classList.add("on");
 }
-function closeTuneDrawer(){ $("tuneDrawer").classList.remove("open"); }
+function closeTuneDrawer(){
+  $("tuneDrawer").classList.remove("open");
+  var sc = $("scrim"); if(sc) sc.classList.remove("on");
+}
 function tuneDrawerAdd(){
   var id = S.tune.drawer;
   if(!id) return;
@@ -3097,12 +3277,18 @@ function tipModal(title, body, okText, okFn){
   $("modal").classList.add("open");
 }
 
+/* 提示条：从下往上冒出来一点；多条同时出现时往上叠，不互相压住（1.6.2） */
 function toast(msg){
+  var box = document.getElementById("toastBox");
+  if(!box){ box = document.createElement("div"); box.id = "toastBox"; box.className = "toastbox"; document.body.appendChild(box); }
   var d = document.createElement("div");
   d.className = "toast";
   d.textContent = msg;
-  document.body.appendChild(d);
-  setTimeout(function(){ if(d.parentNode) d.parentNode.removeChild(d); }, 2600);
+  box.appendChild(d);
+  setTimeout(function(){
+    d.classList.add("out");
+    setTimeout(function(){ if(d.parentNode) d.parentNode.removeChild(d); }, 180);
+  }, 2400);
 }
 
 /* 打开目录的回复：目录受系统保护时把原因说清楚，别让资源管理器弹“位置不可用”让人以为空了 */
