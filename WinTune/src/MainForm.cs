@@ -74,6 +74,33 @@ namespace WinTune
             ApplyTaskbarIcon();
         }
 
+        /* 窗口落到看不见的地方就拉回来：拔掉副屏、换分辨率、远程桌面重连之后，
+           系统记忆的位置可能已经在所有显示器之外，用户看到的是“点了没反应”。 */
+        private void ClampToVisibleScreen()
+        {
+            try
+            {
+                bool visible = false;
+                foreach (Screen s in Screen.AllScreens)
+                {
+                    Rectangle inter = Rectangle.Intersect(Bounds, s.WorkingArea);
+                    if (inter.Width >= 120 && inter.Height >= 80) { visible = true; break; }
+                }
+                if (visible) return;
+
+                Screen pri = Screen.PrimaryScreen;
+                if (pri == null && Screen.AllScreens.Length > 0) pri = Screen.AllScreens[0];
+                if (pri == null) return;
+                Rectangle wa = pri.WorkingArea;
+                int w = Math.Min(Width, Math.Max(1080, wa.Width - 40));
+                int h = Math.Min(Height, Math.Max(720, wa.Height - 40));
+                Size = new Size(w, h);
+                Location = new Point(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2);
+                Log.Info("ui", "窗口记忆位置不在任何显示器内，已拉回主屏居中");
+            }
+            catch { }
+        }
+
         private void ApplyTaskbarIcon()
         {
             if (appIcon == null) return;
@@ -132,6 +159,7 @@ namespace WinTune
         private void OnShown2(object sender, EventArgs e)
         {
             ApplyTaskbarIcon();
+            ClampToVisibleScreen();
             /* WebView2 在这台机器上要两秒才起得来渲染进程（实测空白页也一样），
                这段时间启动层先显示真实读数，用户不必对着空转的转圈等。 */
             Thread warm = new Thread(delegate ()
