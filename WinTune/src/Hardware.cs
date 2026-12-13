@@ -689,6 +689,26 @@ namespace WinTune
         }
 
 
+        /// <summary>WinTune 自己的版本号：读 exe 同目录 WinTune.config 的 appSettings/Version。
+        /// 以前 MainForm 里把 "1.5.51" 写死在 init 消息里，升级后界面和侧栏一直是旧版本号；
+        /// 现在统一从配置文件取，读不到再退回程序集版本，最后才是 "0.0.0"。</summary>
+        public static string SelfVersion()
+        {
+            try
+            {
+                string v = ReadCfg(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "WinTune.config"), "Version");
+                if (v.Length > 0) return v;
+            }
+            catch { }
+            try
+            {
+                Version av = typeof(Hardware).Assembly.GetName().Version;
+                if (av != null && av.Major > 0) return av.Major + "." + av.Minor + "." + av.Build;
+            }
+            catch { }
+            return "0.0.0";
+        }
+
         /// <summary>MiniMonitor 的构建日期：优先读配置文件里 MiniMonitor 自己写的 Build，没有就用 exe 的写入时间。</summary>
         private static string MmBuild(string exe)
         {

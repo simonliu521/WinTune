@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -74,7 +74,7 @@ namespace WinTuneSetup
 
         public SetupForm()
         {
-            Text = "WinTune 1.5.51 安装";
+            Text = "WinTune " + BuildInfo.AppVersion + " 安装";
             ClientSize = new Size(560, 236);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -84,7 +84,7 @@ namespace WinTuneSetup
             Font = new Font("Microsoft YaHei UI", 9F);
 
             title = new Label();
-            title.Text = "正在安装 WinTune 1.5.51";
+            title.Text = "正在安装 WinTune " + BuildInfo.AppVersion;
             title.Font = new Font("Microsoft YaHei UI", 14F, FontStyle.Bold);
             title.ForeColor = Color.FromArgb(32, 32, 32);
             title.AutoSize = true;
@@ -354,7 +354,7 @@ namespace WinTuneSetup
                     if (k != null)
                     {
                         k.SetValue("InstallPath", target, RegistryValueKind.String);
-                        k.SetValue("Version", "1.5.51", RegistryValueKind.String);
+                        k.SetValue("Version", BuildInfo.AppVersion, RegistryValueKind.String);
                     }
                 }
 
@@ -365,8 +365,8 @@ namespace WinTuneSetup
                     if (un != null)
                     {
                         string uninstaller = Path.Combine(target, "Uninstall.exe");
-                        un.SetValue("DisplayName", "WinTune 1.5.51", RegistryValueKind.String);
-                        un.SetValue("DisplayVersion", "1.5.51", RegistryValueKind.String);
+                        un.SetValue("DisplayName", "WinTune " + BuildInfo.AppVersion, RegistryValueKind.String);
+                        un.SetValue("DisplayVersion", BuildInfo.AppVersion, RegistryValueKind.String);
                         un.SetValue("Publisher", "WinTune", RegistryValueKind.String);
                         un.SetValue("InstallLocation", target, RegistryValueKind.String);
                         un.SetValue("DisplayIcon", Path.Combine(target, "WinTune.exe"), RegistryValueKind.String);

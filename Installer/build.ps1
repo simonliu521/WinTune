@@ -23,6 +23,24 @@ if ($entry) { $entry.Delete() }
     $zip, $uninstaller, "Uninstall.exe", [IO.Compression.CompressionLevel]::Optimal) | Out-Null
 $zip.Dispose()
 
+# 版本号唯一来源：WinTune\WinTune.config。构建前把它同步进 SetupInfo.cs，
+# 免得窗口标题、卸载项、注册表 Version 里写死旧版本号（1.5.51 那次就是这样漏的）。
+$cfgPath = Join-Path $PSScriptRoot "..\WinTune\WinTune.config"
+$appVer = $null
+if (Test-Path -LiteralPath $cfgPath) {
+    $mv = [regex]::Match((Get-Content -LiteralPath $cfgPath -Raw), 'key="Version"\s+value="([0-9]+(?:\.[0-9]+)+)"')
+    if ($mv.Success) { $appVer = $mv.Groups[1].Value }
+}
+$infoPath = Join-Path $PSScriptRoot "SetupInfo.cs"
+if ($appVer) {
+    $info = [IO.File]::ReadAllText($infoPath)
+    $info = [regex]::Replace($info, 'AssemblyFileVersion\("[^"]+"\)', 'AssemblyFileVersion("' + $appVer + '.0")')
+    $info = [regex]::Replace($info, 'AssemblyVersion\("[^"]+"\)', 'AssemblyVersion("' + $appVer + '.0")')
+    $info = [regex]::Replace($info, 'AppVersion\s*=\s*"[^"]+"', 'AppVersion = "' + $appVer + '"')
+    [IO.File]::WriteAllText($infoPath, $info, (New-Object Text.UTF8Encoding($true)))
+    "同步安装器版本：$appVer"
+}
+
 $setupInfo = Get-Content -LiteralPath (Join-Path $PSScriptRoot "SetupInfo.cs") -Raw
 $m = [regex]::Match($setupInfo, 'AssemblyFileVersion\("([^"]+)"\)')
 if (-not $m.Success) { throw "SetupInfo.cs 里没有 AssemblyFileVersion" }
