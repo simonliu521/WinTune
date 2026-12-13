@@ -4,8 +4,8 @@
 [assembly: AssemblyDescription("WinTune 单文件安装程序")]
 [assembly: AssemblyProduct("WinTune")]
 [assembly: AssemblyCompany("")]
-[assembly: AssemblyFileVersion("1.6.3.0")]
-[assembly: AssemblyVersion("1.6.3.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
 
 namespace WinTuneSetup
 {
@@ -15,6 +15,6 @@ namespace WinTuneSetup
     /// </summary>
     internal static class BuildInfo
     {
-        public const string AppVersion = "1.6.3";
+        public const string AppVersion = "1.7.0";
     }
 }

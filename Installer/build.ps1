@@ -14,7 +14,12 @@ if (-not (Test-Path -LiteralPath $csc)) { throw "找不到 $csc" }
 if (-not (Test-Path -LiteralPath $Payload)) { throw "找不到 payload：$Payload" }
 
 # 每次构建都把最新的 Uninstall.exe 写回 payload，避免安装包里的卸载器过期。
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+# 有些机器上 FileSystem 程序集加载后类型仍不可见，显式补一次 ZipArchiveMode 所在程序集
+if (-not ("System.IO.Compression.ZipArchiveMode" -as [type])) {
+    [void][System.Reflection.Assembly]::LoadWithPartialName("System.IO.Compression")
+}
 $uninstaller = Join-Path $PSScriptRoot "Uninstall.exe"
 $zip = [IO.Compression.ZipFile]::Open($Payload, [IO.Compression.ZipArchiveMode]::Update)
 $entry = $zip.GetEntry("Uninstall.exe")
