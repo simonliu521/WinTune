@@ -234,6 +234,44 @@ namespace WinTune
            温度和风扇交给后台预热好之后的帧补。 */
         public static string QuickJson() { return SampleCore(true, true); }
 
+        /* 启动层用的一行读数：只查内存与系统盘这两项系统接口，几十毫秒返回，
+           让用户在 WebView2 起渲染进程的两秒里就看到真实数字。 */
+        public static string SplashLine()
+        {
+            string mem = "";
+            try
+            {
+                MEMORYSTATUSEX ms = new MEMORYSTATUSEX();
+                ms.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+                if (GlobalMemoryStatusEx(ms))
+                {
+                    double total = ms.ullTotalPhys / 1073741824.0;
+                    double used = (ms.ullTotalPhys - ms.ullAvailPhys) / 1073741824.0;
+                    mem = "内存 " + used.ToString("0.0") + " / " + total.ToString("0") + " GB";
+                }
+            }
+            catch { }
+
+            string disk = "";
+            try
+            {
+                foreach (DriveInfo d in DriveInfo.GetDrives())
+                {
+                    if (d.Name != "C:\\") continue;
+                    if (!d.IsReady) break;
+                    double total = d.TotalSize / 1073741824.0;
+                    double free = d.TotalFreeSpace / 1073741824.0;
+                    disk = "系统盘剩余 " + free.ToString("0") + " / " + total.ToString("0") + " GB";
+                    break;
+                }
+            }
+            catch { }
+
+            if (mem.Length == 0) return disk;
+            if (disk.Length == 0) return mem;
+            return mem + "　·　" + disk;
+        }
+
         private static string SampleCore(bool fast, bool noSensors)
         {
             if (!noSensors) Ensure();

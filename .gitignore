@@ -46,3 +46,4 @@ WinTune/BCU/
 !deps/**/*.txt
 !deps/**/*.ico
 !deps/**/*.png
+*.sha256

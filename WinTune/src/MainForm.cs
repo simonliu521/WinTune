@@ -132,6 +132,24 @@ namespace WinTune
         private void OnShown2(object sender, EventArgs e)
         {
             ApplyTaskbarIcon();
+            /* WebView2 在这台机器上要两秒才起得来渲染进程（实测空白页也一样），
+               这段时间启动层先显示真实读数，用户不必对着空转的转圈等。 */
+            Thread warm = new Thread(delegate ()
+            {
+                try
+                {
+                    string line = Hardware.SplashLine();
+                    if (line.Length == 0) return;
+                    BeginInvoke(new Action(delegate ()
+                    {
+                        try { if (splash != null) splash.SetLive(line); } catch { }
+                        Log.Info("ui", "启动层读数就绪 " + Boot.ElapsedMilliseconds + " ms");
+                    }));
+                }
+                catch { }
+            });
+            warm.IsBackground = true;
+            warm.Start();
             if (!Directory.Exists(appDir))
             {
                 MessageBox.Show("缺少界面目录：\n" + appDir + "\n\n请把 app 文件夹与 WinTune.exe 放在同一目录。",
@@ -413,6 +431,10 @@ namespace WinTune
                 case "uiReady":
                     Log.Info("ui", "前端回报 uiReady " + Boot.ElapsedMilliseconds + " ms");
                     RevealUi("硬件数据已就绪");
+                    break;
+                case "perf":
+                    Log.Info("perf", Json.Str(d, "tag") + " @" +
+                        Convert.ToString(d.ContainsKey("t") ? d["t"] : "-") + " ms");
                     break;
                 case "hwFast":
                     StartHw(true);

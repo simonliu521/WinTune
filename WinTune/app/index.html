@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
@@ -1010,6 +1010,16 @@ var S = {
 };
 
 function post(o){ if(bridge) bridge.postMessage(o); }
+/* 首屏计时埋点：日志里能看到脚本开始、DOM 就绪、首帧各自落在第几毫秒，
+   用来判断慢在 WebView2 起进程、解析、样式计算还是首次绘制 */
+function perfMark(tag){
+  try { if(bridge) bridge.postMessage({cmd:"perf", tag:tag, t:Math.round(performance.now())}); } catch(e){}
+}
+perfMark("js-start");
+document.addEventListener("DOMContentLoaded", function(){
+  perfMark("dom-ready");
+  requestAnimationFrame(function(){ perfMark("first-frame"); });
+});
 function $(id){ return document.getElementById(id); }
 function fmt(b){
   if(!b || b <= 0) return "0";
@@ -2294,7 +2304,7 @@ function onDeps(d){
     h += '<div class="kv"><span>' + it.n + ' <i style="color:var(--dim);font-style:normal">' + it.d + '</i></span>' +
       (ok ? '<b style="color:var(--ok)">已就绪</b>' : '<b style="color:var(--warn)">自动补装中</b>') + '</div>';
   });
-  h += '<div class="kv"><span>软件版本</span><b>' + esc((S.sys && S.sys.version) || "1.5.51") + '</b></div>';
+  h += '<div class="kv"><span>软件版本</span><b>' + esc((S.sys && S.sys.version) || "1.5.52") + '</b></div>';
   box.innerHTML = h;
 }
 

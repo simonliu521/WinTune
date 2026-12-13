@@ -19,6 +19,7 @@ namespace WinTune
         private DateTime? fadeAt;
         private int alpha = 255;
         private string statusText = "正在准备界面";
+        private string liveText = "";
 
         private static readonly Color BgTop = Color.FromArgb(18, 24, 31);
         private static readonly Color BgBottom = Color.FromArgb(10, 13, 18);
@@ -44,6 +45,16 @@ namespace WinTune
         {
             if (finishAt.HasValue) return;
             finishAt = DateTime.UtcNow.AddMilliseconds(300);
+        }
+
+        /// <summary>在启动层直接显示真实读数，页面未就绪时也有内容可看。</summary>
+        public void SetLive(string text)
+        {
+            if (!string.IsNullOrEmpty(text))
+            {
+                liveText = text;
+                Invalidate();
+            }
         }
 
         /// <summary>更新底部状态文字，不打断动画。</summary>
@@ -169,6 +180,12 @@ namespace WinTune
                 string status = statusText + new string('·', dots);
                 using (SolidBrush sb = new SolidBrush(Fade(TextDim)))
                     g.DrawString(status, f2, sb, new RectangleF(0, ty + 40, w, 24), sf);
+                if (liveText.Length > 0)
+                {
+                    using (Font f3 = new Font("Microsoft YaHei UI", 12f, FontStyle.Regular, GraphicsUnit.Pixel))
+                    using (SolidBrush lb = new SolidBrush(Fade(Color.FromArgb(150, 168, 186))))
+                        g.DrawString(liveText, f3, lb, new RectangleF(0, ty + 66, w, 22), sf);
+                }
             }
 
             // 底部进度微光
