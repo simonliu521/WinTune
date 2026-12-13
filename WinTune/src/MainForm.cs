@@ -245,22 +245,6 @@ namespace WinTune
                 ArmReadyFallback();
                 core.Navigate("https://winapp.local/index.html");
                 Log.Info("ui", "界面已加载");
-
-                /* 轻量首帧：先用系统接口把内存、逻辑盘、CPU 型号发过去，
-                   前端几百毫秒就能画上真实数字；传感器（要三秒多才能 Open）
-                   在后台线程里预热，好了之后的帧再把温度和风扇补上。 */
-                Thread warm = new Thread(delegate ()
-                {
-                    try
-                    {
-                        string quick = Hardware.QuickJson();
-                        if (quick.Length > 0) Send(quick);
-                    }
-                    catch (Exception ex) { Log.Warn("hw", "轻量首帧失败：" + ex.Message); }
-                    try { Hardware.SampleJson(true); } catch { }
-                });
-                warm.IsBackground = true;
-                warm.Start();
             }
             catch (Exception ex)
             {
@@ -329,7 +313,9 @@ namespace WinTune
             {
                 case "init":
                 case "refresh":
+                    Log.Info("ui", "收到 init 请求 " + Boot.ElapsedMilliseconds + " ms");
                     SendInit();
+                    Log.Info("ui", "init 已发出 " + Boot.ElapsedMilliseconds + " ms");
                     break;
                 case "scan":
                     StartScan();
@@ -425,12 +411,26 @@ namespace WinTune
                     StartUpdApply(Json.StrList(d, "actions"));
                     break;
                 case "uiReady":
+                    Log.Info("ui", "前端回报 uiReady " + Boot.ElapsedMilliseconds + " ms");
                     RevealUi("硬件数据已就绪");
                     break;
                 case "hwFast":
                     StartHw(true);
                     break;
                 case "hwSample":
+                    /* 传感器头一次 Open 要三秒多（要枚举存储、显卡、主板）。首帧不等它：
+                       先甩一帧只含内存/逻辑盘/CPU 型号的轻量数据，让首屏立刻见人，
+                       完整帧照样在后台采，采完前端会把温度和风扇覆盖上去。 */
+                    if (!Hardware.SensorsOpen && !quickSent)
+                    {
+                        quickSent = true;
+                        try
+                        {
+                            string quick = Hardware.QuickJson();
+                            if (quick.Length > 0) { Send(quick); Log.Info("ui", "轻量帧已发 " + Boot.ElapsedMilliseconds + " ms"); }
+                        }
+                        catch (Exception ex) { Log.Warn("hw", "轻量帧失败：" + ex.Message); }
+                    }
                     StartHw(false);
                     break;
                 case "mmGet":
@@ -464,6 +464,7 @@ namespace WinTune
            但慢帧请求（含温度/风扇）丢不得，记个标记等它回来再补一发 */
         private bool hwBusy;
         private bool hwPendingFull;
+        private bool quickSent;
 
         private void StartHw(bool fast)
         {
@@ -565,6 +566,9 @@ namespace WinTune
             th.Start();
         }
 
+        /* 首屏只等便宜的那几项（版本、权限、系统名、C 盘、开机时长）。
+           winget / choco / pwsh7 / 组策略 / 还原点都要起进程或查 WMI，实测两秒多，
+           挪到 initExtra 里后台补发，前端收到再往界面上填，别把首屏卡在这里。 */
         private void SendInit()
         {
             string dir = BackupDir();
@@ -575,16 +579,34 @@ namespace WinTune
                 .Add("osName", SysInfo.OsName())
                 .Add("build", SysInfo.BuildNumber())
                 .Add("arch", SysInfo.Arch())
-                .Add("winget", SysInfo.HasWinget())
-                .Add("choco", SysInfo.HasChoco())
-                .Add("pwsh7", SysInfo.HasPwsh7())
-                .Add("policy", SysInfo.PolicyHint())
-                .Add("restore", SysInfo.RestorePointHint())
+                .Add("winget", false)
+                .Add("choco", false)
+                .Add("pwsh7", false)
+                .Add("policy", "")
+                .Add("restore", "检测中")
                 .Add("uptime", SysInfo.Uptime())
                 .Raw("disk", SysInfo.DiskJson("C:"))
                 .Add("logPath", Log.CurrentFile)
                 .Add("backupDir", dir)
                 .End());
+
+            Thread th = new Thread(delegate ()
+            {
+                try
+                {
+                    Send(new JB()
+                        .Add("type", "initExtra")
+                        .Add("winget", SysInfo.HasWinget())
+                        .Add("choco", SysInfo.HasChoco())
+                        .Add("pwsh7", SysInfo.HasPwsh7())
+                        .Add("policy", SysInfo.PolicyHint())
+                        .Add("restore", SysInfo.RestorePointHint())
+                        .End());
+                }
+                catch (Exception ex) { Log.Warn("ui", "init 附加信息失败：" + ex.Message); }
+            });
+            th.IsBackground = true;
+            th.Start();
         }
 
         private void StartScan()

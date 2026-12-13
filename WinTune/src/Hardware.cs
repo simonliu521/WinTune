@@ -87,6 +87,12 @@ namespace WinTune
             }
         }
 
+        /// <summary>传感器是否已经 Open 过。首帧判断用：没开就先发轻量帧，别让界面等三秒。</summary>
+        public static bool SensorsOpen
+        {
+            get { return pc != null; }
+        }
+
         /// <summary>驱动启动/重启后必须重新 Open 传感器，否则温度读数不会自己回来。</summary>
         public static void ResetSensors()
         {

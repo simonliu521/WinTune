@@ -1148,7 +1148,7 @@ function onInit(m){
   $("sysinfo").innerHTML =
     '<span class="pill"><span class="dot ' + (m.admin?"":"warn") + '"></span>' + esc(m.osName) + '</span>' +
     '<span class="pill">' + (m.admin ? "管理员" : "受限") + '</span>' +
-    '<span class="pill">还原点 ' + esc(m.restore) + '</span>';
+    '<span class="pill" id="sysRestore">还原点 ' + esc(m.restore) + '</span>';
 
   renderOverviewKpi();
   ovStart();
@@ -1156,7 +1156,7 @@ function onInit(m){
   $("envRow").innerHTML =
     '<div class="card"><h3>平台与权限</h3>' +
       row("系统版本", esc(m.osName)) + row("架构", m.arch) + row("管理员权限", m.admin ? "已具备" : "未具备") +
-      row("组策略", esc(m.policy)) + row("运行时长", esc(m.uptime)) + '</div>' +
+      row("组策略", '<span id="envPolicy">' + esc(m.policy) + '</span>') + row("运行时长", esc(m.uptime)) + '</div>' +
     '<div class="card"><h3>运行依赖</h3>' +
       '<div id="depBox"><div class="hwempty">检测中…</div></div></div>';
 
@@ -1172,6 +1172,20 @@ function onInit(m){
 
   UI_READY.init = true;
   uiMaybeReady();
+}
+
+/* init 只带便宜的信息。winget / choco / pwsh7 / 组策略 / 还原点都要起进程或查 WMI，
+   慢两秒多，native 那边随后补发 initExtra，这里只回填对应字段，不整页重画。 */
+function onInitExtra(m){
+  if(!S.sys) S.sys = {};
+  ["winget", "choco", "pwsh7", "policy", "restore"].forEach(function(k){
+    if(m[k] !== undefined) S.sys[k] = m[k];
+  });
+  var pol = m.policy || "", res = m.restore || "";
+  if($("envPolicy")) $("envPolicy").textContent = pol;
+  if($("ckPolicy")) $("ckPolicy").textContent = pol;
+  if($("ckRestore")) $("ckRestore").textContent = res;
+  if($("sysRestore")) $("sysRestore").textContent = "还原点 " + res;
 }
 
 function card(t, v, s){
@@ -3958,6 +3972,7 @@ if(bridge){
     if(!m || !m.type) return;
     switch(m.type){
       case "init": onInit(m); break;
+    case "initExtra": onInitExtra(m); break;
       case "scanStart": onScanStart(); break;
       case "scanItem": onScanItem(m); break;
       case "regSummary": break;   /* 1.5.7 起注册表残留不再并入空间页，此消息已废弃 */
