@@ -1,4 +1,4 @@
-// MiniMonitor - 嵌在任务栏右下角（时钟左边）的极简监控条
+﻿// MiniMonitor - 嵌在任务栏右下角（时钟左边）的极简监控条
 // 显示：内存占用（渐变圆环，双击清理内存）/ 上下行网速 / CPU 温度+占用 / GPU 温度+占用
 using System;
 using System.Collections.Generic;
@@ -149,7 +149,7 @@ public class MiniMonitor : Form
 
     // 程序自己的版本号：这是唯一的版本来源，启动时写进同目录 MiniMonitor.config 的 appSettings。
     // 外部程序（WinTune 等）读那个配置文件就能拿到这里的真实版本，升级本程序只需改这一行再编译。
-    public const string AppVersion = "1.6.21";
+    public const string AppVersion = "1.6.22";
 
     /// <summary>把 AppVersion / 构建日期写进 exe 同目录的 MiniMonitor.config（appSettings 段）。
     /// 写不进去（例如装在 Program Files 无写权限）就静默跳过，配置里保留打包时的值。</summary>
@@ -1439,15 +1439,17 @@ public class MiniMonitor : Form
         catch { }
     }
 
-    // 必须两个中文按钮：安装 / 取消。MessageBox 的“是/否”不符合要求。
-    static bool PromptPawnioInstall()
+    // 依赖提示：以前是模态对话框（还配 WaitOne 等最多 30 秒），会把任务栏小窗的界面线程一直占住，
+    // 用户不点就整个冻着。现在改成非模态小窗：不拦任何操作，12 秒后自动收起。
+    static void ShowPawnioHint(string text)
     {
-        using (Form f = new Form())
+        try
         {
+            Form f = new Form();
             f.Text = "MiniMonitor";
             f.FormBorderStyle = FormBorderStyle.FixedDialog;
             f.StartPosition = FormStartPosition.CenterScreen;
-            f.ClientSize = new Size(380, 158);
+            f.ClientSize = new Size(400, 176);
             f.MaximizeBox = false;
             f.MinimizeBox = false;
             f.ShowInTaskbar = true;
@@ -1455,26 +1457,35 @@ public class MiniMonitor : Form
             f.Font = SystemFonts.MessageBoxFont;
 
             Label lb = new Label();
-            lb.Text = "需要安装依赖 PawnIO，安装后才能读取真实 CPU 温度。\n\n是否现在安装？";
-            lb.SetBounds(16, 16, 348, 76);
+            lb.Text = text;
+            lb.SetBounds(16, 14, 368, 96);
             f.Controls.Add(lb);
 
             Button ok = new Button();
-            ok.Text = "安装";
-            ok.DialogResult = DialogResult.OK;
-            ok.SetBounds(186, 112, 80, 28);
+            ok.Text = "现在安装";
+            ok.SetBounds(196, 128, 88, 28);
+            ok.Click += delegate
+            {
+                f.Close();
+                try { RunElevated(Application.ExecutablePath, "--bootstrap"); } catch { }
+            };
             f.Controls.Add(ok);
 
-            Button cancel = new Button();
-            cancel.Text = "取消";
-            cancel.DialogResult = DialogResult.Cancel;
-            cancel.SetBounds(284, 112, 80, 28);
-            f.Controls.Add(cancel);
+            Button no = new Button();
+            no.Text = "稍后";
+            no.SetBounds(294, 128, 88, 28);
+            no.Click += delegate { f.Close(); };
+            f.Controls.Add(no);
 
-            f.AcceptButton = ok;
-            f.CancelButton = cancel;
-            return f.ShowDialog() == DialogResult.OK;
+            System.Windows.Forms.Timer auto = new System.Windows.Forms.Timer();
+            auto.Interval = 12000;
+            auto.Tick += delegate { auto.Stop(); try { f.Close(); } catch { } };
+            f.FormClosed += delegate { try { auto.Stop(); auto.Dispose(); } catch { } };
+            auto.Start();
+
+            f.Show();     /* Show 而不是 ShowDialog：不占消息循环 */
         }
+        catch { }
     }
 
     void DependencyCheck()
@@ -1525,9 +1536,8 @@ public class MiniMonitor : Form
                             try { Log("dep: no installer, prompt once"); } catch { }
                             BeginInvoke((Action)delegate
                             {
-                                MessageBox.Show("未检测到可运行的 PawnIO，程序目录里也没有 PawnIO_setup.exe。\n\n" +
-                                    "CPU 温度无法读取；请把完整包里的安装程序放回 MiniMonitor 目录。",
-                                    "MiniMonitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                ShowPawnioHint("未检测到可运行的 PawnIO，程序目录里也没有 PawnIO_setup.exe。\n\n" +
+                                    "CPU 温度会显示为 —；把完整包里的安装程序放回 MiniMonitor 目录即可恢复。");
                             });
                         }
                         return;
@@ -1538,18 +1548,12 @@ public class MiniMonitor : Form
                     pawnioPrompted = true;
                     try { Log("dep: prompt install"); } catch { }
 
-                    bool install = false;
-                    var done = new System.Threading.ManualResetEvent(false);
+                    /* 提示走非模态小窗，"现在安装"按钮自己调 --bootstrap，这里不再等用户点 */
                     BeginInvoke((Action)delegate
                     {
-                        install = PromptPawnioInstall();
-                        done.Set();
+                        ShowPawnioHint("需要安装依赖 PawnIO，安装后才能读取真实 CPU 温度。\n\n" +
+                            "点“现在安装”会调起安装程序，也可以先点“稍后”继续用其它监控项。");
                     });
-                    done.WaitOne(30000);
-                    if (!install) return;
-
-                    try { Log("dep: run installer"); } catch { }
-                    RunElevated(Application.ExecutablePath, "--bootstrap");
                     return;
                 }
 

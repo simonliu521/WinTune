@@ -19,7 +19,53 @@ $dir = $PSScriptRoot
 $mm  = Join-Path $dir '..\MiniMonitor'
 $mm  = [IO.Path]::GetFullPath($mm)
 
-# --- 编译器：优先仓库内 Roslyn，其次 VS 自带 Roslyn，最后给明确提示 ---
+# --- 编译器：优先仓库内 Roslyn，其次 VS 自带 Roslyn ---
+# 缺 roslyn\tools 时自动从 nupkg 解出（先本地、再 NuGet），换台机器也能一条命令构建，
+# 不用再手工去 NuGet 下载解压（1.5.53 之前这一步是文档里的一句话，实际没人照做）。
+$roslynTools = Join-Path $dir 'roslyn\tools'
+if (-not (Test-Path (Join-Path $roslynTools 'csc.exe'))) {
+    $pkg = @(
+        (Join-Path $dir 'roslyn.nupkg'),
+        (Join-Path $dir '..\deps\tools\roslyn.nupkg'),
+        (Join-Path $env:TEMP 'roslyn.nupkg')
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+    if (-not $pkg) {
+        $pkg = Join-Path $env:TEMP 'roslyn.nupkg'
+        $url = 'https://www.nuget.org/api/v2/package/Microsoft.Net.Compilers.Toolset/3.11.0'
+        Write-Host "本地没有 Roslyn 包，尝试从 NuGet 下载：$url"
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -Uri $url -OutFile $pkg -UseBasicParsing -TimeoutSec 120
+        }
+        catch {
+            throw "拿不到 Roslyn 编译器：下载失败（$($_.Exception.Message)）。请手工把 Microsoft.Net.Compilers.Toolset 3.11.0 的 tasks\net472\ 内容放到 $roslynTools 下。"
+        }
+    }
+
+    $zip = Join-Path $env:TEMP ('roslyn_' + [Guid]::NewGuid().ToString('N') + '.zip')
+    Copy-Item -LiteralPath $pkg -Destination $zip -Force
+    $expand = Join-Path $env:TEMP ('roslyn_' + [Guid]::NewGuid().ToString('N'))
+    try { Expand-Archive -LiteralPath $zip -DestinationPath $expand -Force }
+    catch { throw "Roslyn 包解压失败：$($_.Exception.Message)" }
+
+    $src = Join-Path $expand 'tasks\net472'
+    if (-not (Test-Path $src)) {
+        $hit = Get-ChildItem -LiteralPath $expand -Recurse -Filter 'csc.exe' |
+               Where-Object { $_.FullName -like '*net472*' } | Select-Object -First 1
+        if ($hit) { $src = $hit.DirectoryName }
+    }
+    if (-not (Test-Path (Join-Path $src 'csc.exe'))) {
+        throw "Roslyn 包里没找到 tasks\net472\csc.exe，包结构可能变了。"
+    }
+
+    New-Item -ItemType Directory -Force -Path $roslynTools | Out-Null
+    Copy-Item -Path (Join-Path $src '*') -Destination $roslynTools -Recurse -Force
+    Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $expand -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "已从包中解出 Roslyn：$roslynTools"
+}
+
 $cscCandidates = @(
     (Join-Path $dir 'roslyn\tools\csc.exe'),
     'C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe',
@@ -27,7 +73,7 @@ $cscCandidates = @(
 )
 $csc = $cscCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $csc) {
-    throw "找不到 Roslyn 编译器。请把 Microsoft.Net.Compilers.Toolset 的 tasks\net472\ 内容放到 $dir\roslyn\tools\ 下（要有 csc.exe）。"
+    throw "找不到 Roslyn 编译器。请把 Microsoft.Net.Compilers.Toolset 的 tasks\net472\ 内容放到 $roslynTools 下（要有 csc.exe）。"
 }
 
 # --- 源码：DeskBand 四个 + MiniMonitor 四个 ---

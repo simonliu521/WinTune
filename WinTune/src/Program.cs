@@ -16,6 +16,28 @@ namespace WinTune
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool SetDllDirectory(string path);
 
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int cmd);
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
+
+        /// <summary>把已经在跑的那个实例的窗口调到前台（最小化时先还原）。</summary>
+        private static void ActivateExisting()
+        {
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("WinTune"))
+                {
+                    if (p.Id == Process.GetCurrentProcess().Id) continue;
+                    IntPtr h = p.MainWindowHandle;
+                    if (h == IntPtr.Zero) continue;
+                    if (IsIconic(h)) ShowWindow(h, 9);   // SW_RESTORE
+                    SetForegroundWindow(h);
+                    return;
+                }
+            }
+            catch { }
+        }
+
         /// <summary>
         /// 运行期 DLL 全部放在 runtime 子目录：先把原生库搜索路径指过去。
         /// 托管程序集由下面的 AssemblyResolve 负责，不再依赖 WinTune.exe.config。
@@ -167,12 +189,13 @@ namespace WinTune
                 return;
             }
 
-            // 单实例：已有一个在跑就退出，避免两个界面同时删文件
+            // 单实例：已有一个在跑就把它的窗口叫到前台，然后自己退出。
+            // 1.5.54 之前这里弹「WinTune 已经在运行」，等于让用户自己去找窗口。
             bool created = true;
             Mutex mutex = new Mutex(true, @"Local\WinTuneSingleInstance", out created);
             if (!created)
             {
-                MessageBox.Show("WinTune 已经在运行。", "WinTune", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ActivateExisting();
                 return;
             }
 
