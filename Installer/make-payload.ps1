@@ -30,6 +30,12 @@ try {
     }
     New-Item -ItemType Directory -Force -Path (Join-Path $stage 'app') | Out-Null
     Copy-Item (Join-Path $wt 'app\index.html') (Join-Path $stage 'app') -Force
+    # 界面用到的位图素材（1.6.0 起有 app\assets：噪点纹理等）
+    $assets = Join-Path $wt 'app\assets'
+    if (Test-Path $assets) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $stage 'app\assets') | Out-Null
+        Copy-Item (Join-Path $assets '*') (Join-Path $stage 'app\assets') -Force -Recurse
+    }
     New-Item -ItemType Directory -Force -Path (Join-Path $stage 'runtime') | Out-Null
     Copy-Dir (Join-Path $wt 'runtime') (Join-Path $stage 'runtime')
 

@@ -6,10 +6,33 @@
 <title>WinTune</title>
 <style>
 :root{
-  --bg:#0e1116; --panel:#161b22; --card:#1c232c; --card2:#212a34;
-  --line:#2a333f; --text:#e7edf5; --muted:#8b97a6; --dim:#5f6b7a;
-  --accent:#4f8dff; --accent2:#7aa7ff;
-  --ok:#3ddc97; --warn:#f5b544; --risk:#ff5d5d;
+  /* 1.6.0 设计系统：色阶按“高度”分层，同一个面只允许从一个色阶取色 */
+  --bg:#0d1015; --bg-deep:#090c11;
+  --panel:#141920; --card:#191f28; --card2:#1e252f; --raise:#232b37;
+  --line:#28313c; --line-soft:#202832; --line-strong:#36414f;
+  --text:#e8eef6; --text-2:#c2ccd9; --muted:#8b97a6; --dim:#616d7c;
+  --accent:#4f8dff; --accent-hi:#7aa7ff; --accent-deep:#3f7ff2;
+  --accent-soft:rgba(79,141,255,.12); --accent-line:rgba(79,141,255,.34);
+  --ok:#3ddc97; --ok-deep:#1a5c40; --ok-line:#245a44; --ok-soft:rgba(61,220,151,.10);
+  --warn:#f5b544; --warn-line:#5a4720; --warn-soft:rgba(245,181,68,.10);
+  --risk:#ff5d5d; --risk-line:#5c2b2b; --risk-soft:rgba(255,93,93,.10);
+  --violet:#b39dff; --violet-line:#463a5c; --violet-soft:rgba(160,120,255,.10);
+
+  /* 尺寸：4 的倍数，只有 6/8/10/12/16/999 六档圆角 */
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-xl:16px; --r-pill:999px;
+  --sp1:4px; --sp2:8px; --sp3:12px; --sp4:16px; --sp5:20px; --sp6:24px;
+  --fs-1:11px; --fs-2:12px; --fs-3:13px; --fs-4:14px; --fs-5:16px; --fs-6:20px; --fs-7:26px;
+  --lh-tight:1.35; --lh-body:1.6;
+
+  /* 阴影：低处几乎只有描边，高处才叠影 */
+  --sh-1:0 1px 0 rgba(255,255,255,.03) inset, 0 1px 2px rgba(0,0,0,.28);
+  --sh-2:0 1px 0 rgba(255,255,255,.035) inset, 0 6px 18px rgba(0,0,0,.30);
+  --sh-3:0 1px 0 rgba(255,255,255,.05) inset, 0 18px 44px rgba(0,0,0,.46);
+  --ring:0 0 0 3px rgba(79,141,255,.28);
+  --ease:cubic-bezier(.32,.72,.28,1);
+  --accent2:var(--accent-hi);   /* 旧名保留，避免老规则失效 */
+  /* 第二层样式用到的旧变量，统一收口到这里 */
+  --r3:var(--r-lg); --stroke:rgba(255,255,255,.055); --hair:#253039; --soft:rgba(255,255,255,.04);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--text);font:13.5px/1.6 "Segoe UI Variable","Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden}
@@ -453,7 +476,7 @@ pre.details{max-height:150px;overflow:auto;background:#1b232d;border:1px solid v
 .btn:hover{background:#28323f;border-color:#35424f}
 .btn.pri:hover{background:#5d97ff;border-color:#5d97ff}
 .btn:active{transform:translateY(1px)}
-.btn:focus-visible,.navitem:focus-visible,.qcard:focus-visible,.preset:focus-visible,.seg2 button:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+body.kb .btn:focus-visible,body.kb .navitem:focus-visible,body.kb .qcard:focus-visible,body.kb .preset:focus-visible,body.kb .seg2 button:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
 .topbar{position:sticky;top:0;z-index:18;backdrop-filter:blur(10px);background:rgba(22,27,34,.82);box-shadow:0 1px 0 var(--hair)}
 .nav{background:linear-gradient(180deg,#151b23 0%,#11161d 100%)}
 .navitem{border:1px solid transparent;transition:background .14s,border-color .14s,color .14s}
@@ -526,6 +549,199 @@ pre.details{max-height:150px;overflow:auto;background:#1b232d;border:1px solid v
 /* 系统修复：每个项目一排动作按钮 */
 .repops{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .repops .btn{min-width:92px}
+
+/* ===================================================================
+   1.6.0 设计系统落地（追加覆盖层，旧规则不删，改口径统一）
+   原则：只做“深度、层级、对齐、焦点”四件事；
+        不加渐变装饰、不加发光边框、不堆圆角、不用彩色图标墙。
+   =================================================================== */
+
+/* —— 底层材质：一层几乎看不见的颗粒，去掉纯数字平面的塑料感 —— */
+body{font-size:var(--fs-3);line-height:var(--lh-body);letter-spacing:.01em;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:url("assets/grain.png") repeat;opacity:.55;mix-blend-mode:soft-light}
+.app{position:relative;z-index:1}
+::selection{background:rgba(79,141,255,.32);color:#fff}
+
+/* —— 键盘可见焦点：鼠标点不出框，Tab 一定看得见 —— */
+:focus{outline:none}
+body.kb button:focus-visible,body.kb input:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-radius:var(--r-sm)}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* —— 导航 —— */
+.nav{background:linear-gradient(180deg,#141920 0%,#11161d 100%);padding:var(--sp4) var(--sp3) var(--sp3)}
+.brand{padding:2px 8px 18px}
+.brand .logo{box-shadow:0 2px 8px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.06) inset}
+.navgroup>.cap{font-size:var(--fs-1);letter-spacing:.12em;color:var(--dim);font-weight:500;padding:14px 10px 6px}
+.navitem{border-radius:var(--r-sm);padding:8px 10px;font-size:var(--fs-3);
+  transition:background .14s var(--ease),color .14s var(--ease)}
+.navitem:hover{background:rgba(255,255,255,.045)}
+.navitem.on{background:var(--accent-soft);color:#fff;box-shadow:inset 2px 0 0 var(--accent);font-weight:500;border-color:transparent}
+.navitem.on .ico{color:var(--accent-hi)}
+.navfoot{border-top:1px solid var(--line-soft);font-size:var(--fs-1)}
+.navfoot .verline b{font-variant-numeric:tabular-nums}
+
+/* —— 顶栏 —— */
+.topbar{background:rgba(17,22,29,.92);backdrop-filter:blur(8px);padding:10px 22px;border-bottom:1px solid var(--line-soft)}
+.topbar h1{font-size:var(--fs-4);letter-spacing:.01em}
+.pill{border:1px solid var(--line);border-radius:var(--r-pill);padding:3px 10px;font-size:var(--fs-2);color:var(--text-2);background:rgba(255,255,255,.02)}
+.pill .dot{box-shadow:0 0 0 3px rgba(61,220,151,.14)}
+
+/* —— 页面标题：靠字重和留白分层，不靠大字号 —— */
+.page{padding:22px 24px 26px}
+.pagehead{margin-bottom:18px}
+.pagehead h2{font-size:var(--fs-6);font-weight:600;letter-spacing:-.01em}
+.pagehead p{font-size:var(--fs-2);color:var(--muted);margin-top:6px;max-width:660px}
+.sec{margin:26px 0 12px}
+.sec h3{font-size:var(--fs-4)}
+
+/* —— 卡片：一层描边 + 顶部一道高光 + 极淡投影，构成“浮起 1mm” —— */
+.card,.tlist,.gbox,.scanbox{border:1px solid var(--line);border-radius:var(--r-lg);
+  background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,0) 72px),var(--card);
+  box-shadow:var(--sh-1)}
+.card{padding:14px 16px}
+.card h3{font-size:var(--fs-2);color:var(--muted);font-weight:500;letter-spacing:.01em;margin-bottom:10px}
+.kpi{font-size:var(--fs-7);font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi span{font-size:var(--fs-2);color:var(--dim);font-weight:400}
+.sub,.note{font-size:var(--fs-2);color:var(--dim)}
+.kv{border-bottom:1px dashed var(--line-soft);font-size:var(--fs-2);padding:7px 0}
+.kv b{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
+
+/* —— 按钮：主按钮是唯一的实色，其余都是描边，按下有 1px 位移 —— */
+.btn{border-radius:var(--r-md);padding:7px 14px;font-size:var(--fs-2);font-weight:500;
+  background:var(--raise);border:1px solid var(--line-strong);color:var(--text);
+  transition:background .14s var(--ease),border-color .14s var(--ease),transform .06s var(--ease),box-shadow .14s var(--ease);
+  box-shadow:0 1px 0 rgba(255,255,255,.04) inset}
+.btn:hover{background:#2a3440;border-color:#43505f}
+.btn:active{transform:translateY(1px)}
+.btn.pri{background:linear-gradient(180deg,#3a76dd,#2b64cd);border-color:#2b64cd;color:#fff;
+  box-shadow:0 1px 0 rgba(255,255,255,.16) inset,0 3px 10px rgba(43,100,205,.30)}
+.btn.pri:hover{background:linear-gradient(180deg,#4684ea,#3070dc);border-color:#3070dc;box-shadow:0 1px 0 rgba(255,255,255,.18) inset,0 5px 16px rgba(43,100,205,.38)}
+.btn.pri:active{box-shadow:0 1px 0 rgba(255,255,255,.14) inset,0 1px 4px rgba(63,127,242,.30)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{background:rgba(255,255,255,.05);color:var(--text);border-color:var(--line)}
+.btn.danger{background:#e5484d;border-color:#d94247;box-shadow:0 1px 0 rgba(255,255,255,.18) inset}
+.btn.danger:hover{background:#f0555a}
+.mini{border-radius:var(--r-xs);border:1px solid var(--line-strong);color:var(--text-2);padding:2px 8px;font-size:var(--fs-1);transition:.14s}
+.mini:hover{color:#fff;border-color:#4a5568;background:#232c38}
+
+/* —— 表头/列表：表头压暗成一条“檐”，行只做 1 点亮度差 —— */
+.thead2,.apphead{background:#12171e;color:var(--dim);font-size:var(--fs-1);letter-spacing:.06em;
+  border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+.tline,.crow,.approw2,.evrow{border-bottom:1px solid var(--line-soft)}
+.tline:hover,.crow:hover,.approw2:hover,.evrow:hover,.rghead:hover{background:rgba(255,255,255,.032)}
+.tline.sel{background:rgba(79,141,255,.07);box-shadow:inset 2px 0 0 var(--accent)}
+.crow.sub{background:rgba(255,255,255,.014)}
+.subhead{background:#11161d;color:var(--dim);font-size:var(--fs-1);letter-spacing:.06em;border-bottom:1px solid var(--line-soft)}
+.crow .sz,.rghead .sz,.tline .ct2{font-variant-numeric:tabular-nums}
+.crow .pt,.rghead .pt,.tline .ds{color:var(--dim);font-size:var(--fs-1)}
+
+/* —— 徽标：统一高度，靠底色区分语义，不靠彩色描边 —— */
+.badge2{border-radius:var(--r-xs);padding:2px 7px;font-size:var(--fs-1);border:1px solid var(--line-strong);
+  color:var(--text-2);background:rgba(255,255,255,.03);line-height:16px}
+.badge2.ok{color:#7ff0bd;border-color:var(--ok-line);background:var(--ok-soft)}
+.badge2.warn{color:#ffd07a;border-color:var(--warn-line);background:var(--warn-soft)}
+.badge2.risk{color:#ff9b9b;border-color:var(--risk-line);background:var(--risk-soft)}
+.badge2.blue{color:#a8c8ff;border-color:#2b3a55;background:rgba(79,141,255,.08)}
+.badge2.in{color:#9fd8ff;border-color:#25435c;background:rgba(79,141,255,.08)}
+.badge2.e{color:#ffd07a;border-color:var(--warn-line);background:var(--warn-soft)}
+.badge2.rv{color:var(--violet);border-color:var(--violet-line);background:var(--violet-soft)}
+.lv{border-radius:var(--r-xs);font-size:var(--fs-1);padding:1px 7px;line-height:16px;background:rgba(255,255,255,.02)}
+.lv.s{color:#7ff0bd;border-color:var(--ok-line)}
+.lv.m{color:#ffd07a;border-color:var(--warn-line)}
+.lv.r{color:#ff9b9b;border-color:var(--risk-line)}
+.sttag{border-radius:var(--r-xs);background:rgba(255,255,255,.04);color:var(--dim);font-size:var(--fs-1)}
+
+/* —— 输入：凹陷感，聚焦给一圈柔光而不是换粗边框 —— */
+.searchbox,.sbox{background:#0f141a;border:1px solid var(--line);border-radius:var(--r-sm);
+  box-shadow:0 1px 2px rgba(0,0,0,.35) inset;transition:border-color .14s,box-shadow .14s}
+.searchbox{font-size:var(--fs-2);padding:6px 10px;color:var(--text)}
+.searchbox:focus,.sbox:focus-within{border-color:var(--accent);box-shadow:0 1px 2px rgba(0,0,0,.35) inset,var(--ring)}
+.sbox input{font-size:var(--fs-2)}
+.seg2{border-radius:var(--r-sm);background:var(--card);border-color:var(--line)}
+.seg2 button{font-size:var(--fs-2);padding:6px 12px;color:var(--muted)}
+.seg2 button.on{background:var(--raise);color:var(--text);box-shadow:0 1px 0 rgba(255,255,255,.05) inset}
+
+/* —— 档位卡：选中态只加一道内描边和左侧标尺 —— */
+.preset{border-radius:var(--r-lg);background:var(--card);border-color:var(--line);padding:14px 16px 12px;
+  transition:background .16s var(--ease),border-color .16s var(--ease),transform .1s var(--ease)}
+.preset:hover{border-color:var(--line-strong);background:var(--card2);transform:translateY(-1px)}
+.preset.on{border-color:var(--accent-line);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-line),0 6px 18px rgba(0,0,0,.22)}
+.preset .ptick{background:#12171e;border-color:var(--line-strong)}
+.preset.on .ptick{box-shadow:0 0 0 3px rgba(79,141,255,.18)}
+
+/* —— 开关 —— */
+.switch{background:#2a3542;box-shadow:0 1px 2px rgba(0,0,0,.4) inset}
+.switch::after{background:#9aa6b6;box-shadow:0 1px 2px rgba(0,0,0,.45)}
+.switch.on::after{box-shadow:0 1px 3px rgba(0,0,0,.45),0 0 6px rgba(79,141,255,.5)}
+
+/* —— 复选 —— */
+.ck{border-radius:var(--r-xs);border-color:var(--line-strong);transition:.14s}
+.crow:hover .ck,.tline:hover .ck{border-color:#4b5a6c}
+.ck.on{border-color:var(--accent);background:var(--accent);color:#fff;box-shadow:0 0 0 3px rgba(79,141,255,.14)}
+
+/* —— 分组框 —— */
+.gbox{border-radius:var(--r-lg);margin-bottom:14px}
+.gbox.g1{border-left:2px solid var(--ok)}
+.gbox.g2{border-left:2px solid var(--warn)}
+.gbox.g3{border-left:2px solid var(--risk)}
+.ghead{background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,0));border-bottom:1px solid var(--line)}
+.ghead b{font-size:var(--fs-3);font-weight:600}
+
+/* —— 弹层与抽屉：更高的悬浮层级 —— */
+.modal{background:rgba(6,9,13,.72);backdrop-filter:blur(2px)}
+.mbox{border-radius:var(--r-xl);border-color:var(--line-strong);box-shadow:var(--sh-3);background:var(--panel)}
+.mh{background:linear-gradient(180deg,#1a212a,#161c24);border-bottom:1px solid var(--line)}
+.mh b{font-size:var(--fs-3);font-weight:600}
+.mh button{border-radius:var(--r-sm)}
+.mb{padding:18px 18px}
+.mf{background:#131920;border-top:1px solid var(--line)}
+.drawer{background:var(--panel);box-shadow:-20px 0 48px rgba(0,0,0,.5)}
+.drawer .db{font-size:var(--fs-2)}
+.drawer .db h5{font-size:var(--fs-1);letter-spacing:.1em;color:var(--dim)}
+
+/* —— 进度条 / 磁盘条 —— */
+.pbar,.diskbar,.ubar,.kbar{background:#0f141a;box-shadow:0 1px 2px rgba(0,0,0,.35) inset;border-radius:var(--r-pill)}
+.pbar i{background:linear-gradient(90deg,var(--accent),#8ab4ff)}
+.diskbar{height:9px}
+.ubar i{background:linear-gradient(90deg,var(--accent),var(--ok))}
+.kbar{height:4px}
+
+/* —— 底部操作条：一条清晰的“基线”，不抢内容 —— */
+.dock,#cleanbar{background:rgba(13,17,22,.94);backdrop-filter:blur(12px);border-top:1px solid var(--line)}
+.cleanbar.inline{border-radius:var(--r-md);background:rgba(13,17,22,.6);border:1px solid var(--line);box-shadow:none}
+.toast{background:#1b222b;border:1px solid var(--line-strong);border-radius:var(--r-md);box-shadow:var(--sh-3);font-size:var(--fs-2)}
+
+/* —— 日志块：等宽、压暗、行高放宽 —— */
+.rlog{background:#0a0e13;border-color:var(--line-soft);border-radius:var(--r-sm);color:#9fb0c3;
+  font-size:var(--fs-1);line-height:1.65;box-shadow:0 1px 2px rgba(0,0,0,.4) inset}
+
+/* —— 空状态与骨架 —— */
+.empty{border-radius:var(--r-lg);border-color:var(--line-strong);background:rgba(255,255,255,.012)}
+.empty .ei{border-radius:var(--r-md);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent-line) inset}
+.empty h3{font-size:var(--fs-4)}
+.empty p{font-size:var(--fs-2)}
+.sk i{background:linear-gradient(90deg,#1e252f 25%,#2b3542 37%,#1e252f 63%)}
+
+/* —— 概览首屏：结论卡是唯一允许带方向光的区域，其余一律平面 —— */
+.hero{border-color:var(--line-strong);border-radius:var(--r-xl);box-shadow:var(--sh-2);
+  background:radial-gradient(720px 200px at 0% -30%,rgba(79,141,255,.20),transparent 62%),linear-gradient(135deg,#1a2432,#151d27 60%,#16242c)}
+.hero::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,rgba(255,255,255,.16),rgba(255,255,255,0))}
+.hero h2{font-size:var(--fs-6);font-weight:600}
+.hero .hs{font-size:var(--fs-2);color:var(--text-2)}
+.qcard{border-radius:var(--r-lg);border-color:var(--line);background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,0) 60px),var(--card);box-shadow:var(--sh-1)}
+.qcard:hover{transform:translateY(-1px);border-color:var(--line-strong);box-shadow:var(--sh-2)}
+.qcard .qi{border-radius:var(--r-md)}
+
+/* —— 滚动条：贴边、无边框、悬停才亮 —— */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#293341;border-radius:var(--r-pill);border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:#3a4756;background-clip:padding-box}
+
+/* —— 减少动态：尊重系统设置 —— */
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -1011,6 +1227,15 @@ pre.details{max-height:150px;overflow:auto;background:#1b232d;border:1px solid v
   </div>
 </div>
 
+<script>
+/* 焦点可见性只在键盘操作时出现：鼠标点击不留蓝框（1.6.0） */
+(function(){
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Tab'||e.key==='ArrowUp'||e.key==='ArrowDown') document.body.classList.add('kb');
+  },true);
+  document.addEventListener('mousedown',function(){ document.body.classList.remove('kb'); },true);
+})();
+</script>
 <script>
 var bridge = (window.chrome && window.chrome.webview) ? window.chrome.webview : null;
 var S = {
@@ -2324,7 +2549,7 @@ function onDeps(d){
     h += '<div class="kv"><span>' + it.n + ' <i style="color:var(--dim);font-style:normal">' + it.d + '</i></span>' +
       (ok ? '<b style="color:var(--ok)">已就绪</b>' : '<b style="color:var(--warn)">自动补装中</b>') + '</div>';
   });
-  h += '<div class="kv"><span>软件版本</span><b>' + esc((S.sys && S.sys.version) || "1.5.55") + '</b></div>';
+  h += '<div class="kv"><span>软件版本</span><b>' + esc((S.sys && S.sys.version) || "1.6.0") + '</b></div>';
   box.innerHTML = h;
 }
 
