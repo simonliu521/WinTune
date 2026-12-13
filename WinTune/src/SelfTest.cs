@@ -27,6 +27,8 @@ namespace WinTune
             sb.AppendLine("  还原=" + SysInfo.RestorePointHint() + "  策略=" + SysInfo.PolicyHint());
             sb.AppendLine();
 
+            Startup.SelfCheck(sb);
+
             sb.AppendLine("[运行依赖]");
             sb.AppendLine("  WebView2 运行时=" + (Dependency.HasWebView2() ? "已就绪" : "缺失（启动时会自动装）"));
             string mmExe = Hardware.FindMiniMonitorExe();

@@ -374,6 +374,20 @@ namespace WinTune
                 case "tweakRevert":
                     StartTweak(Json.StrList(d, "ids"), true);
                     break;
+                /* 启动项要读 Run 键 + 启动文件夹 + 诊断日志，放后台线程，别卡界面线程 */
+                case "startupList":
+                    SendAsync(new Func<string>(Startup.ListJson), "startupList");
+                    break;
+                case "startupToggle":
+                {
+                    string sid = Json.Str(d, "id");
+                    bool son = Json.Bool(d, "on");
+                    SendAsync(new Func<string>(delegate
+                    {
+                        return Startup.ToggleJson(sid, son);
+                    }), "startupResult");
+                    break;
+                }
                 case "restartExplorer":
                     StartRestartExplorer();
                     break;

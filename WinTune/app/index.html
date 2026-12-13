@@ -182,6 +182,11 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .switch.done::after{left:18px;background:#3ee08a;box-shadow:0 0 8px rgba(61,220,151,.45)}
 .switch.rev{background:rgba(232,168,56,.22)}
 .switch.rev::after{background:var(--warn,#e8a838)}
+        .strow{display:flex;align-items:center;gap:14px;padding:12px 14px;border-bottom:1px solid var(--line)}
+        .strow:last-child{border-bottom:none}
+        .stname{font-size:13px;color:var(--text);display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .sttag{font-size:11px;color:var(--dim);background:#202834;border-radius:6px;padding:1px 6px;flex:none}
+        .stcmd{font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
 
 /* 搜索框 / 分段 */
 .sbox{flex:1;min-width:200px;display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:7px 11px;color:var(--dim)}
@@ -539,6 +544,7 @@ pre.details{max-height:150px;overflow:auto;background:#1b232d;border:1px solid v
     <div class="navgroup">
       <div class="cap">管理</div>
       <button class="navitem" data-view="apps"><span class="ico"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><path d="M14 17h6M17 14v6"/></svg></span>应用卸载</button>
+      <button class="navitem" data-view="startup"><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 4v8"/><path d="M7.5 7a6.5 6.5 0 1 0 9 0"/></svg></span>开机启动项</button>
       <button class="navitem" data-view="repair"><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3.5l7 2.7v5.4c0 4.6-2.9 7.6-7 8.9-4.1-1.3-7-4.3-7-8.9V6.2z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg></span>系统修复</button>
       <button class="navitem" data-view="net"><span class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 3.9 5.4 3.9 8.5s-1.3 6.1-3.9 8.5c-2.6-2.4-3.9-5.4-3.9-8.5s1.3-6.1 3.9-8.5z"/></svg></span>网络修复</button>
     </div>
@@ -744,6 +750,19 @@ pre.details{max-height:150px;overflow:auto;background:#1b232d;border:1px solid v
           <div class="db" id="tuneDrawerBody"></div>
           <div class="df"><button class="btn" onclick="closeTuneDrawer()">关闭</button><button class="btn pri" onclick="tuneDrawerAdd()">加入待应用</button></div>
         </aside>
+      </div>
+      <!-- 应用管理 -->
+      <div class="view" data-v="startup" hidden>
+        <div class="pagehead"><h2>开机启动项</h2><p>清单来自当前用户与所有用户的启动注册表，外加两处「启动」文件夹。开关只写系统自己的「已禁用」标记，不改动程序写进去的启动命令，所以随时能再打开；改动从下次开机起生效。</p></div>
+        <div class="note" id="stBoot" style="margin:-4px 0 14px">正在读取开机记录…</div>
+        <div class="toolstrip">
+          <div class="sbox"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.2 4.2"/></svg><input id="stSearch" placeholder="搜名称 / 命令" oninput="stFilter(this.value)"></div>
+          <div class="sp"></div>
+          <button class="btn" onclick="loadStartup()">刷新</button>
+        </div>
+        <div class="tlist">
+          <div id="stList"><div class="sk"><i></i><i></i><i></i><i></i></div></div>
+        </div>
       </div>
       <!-- 应用管理 -->
       <div class="view" data-v="apps" hidden>
@@ -1046,7 +1065,7 @@ function fmtElapsed(ms){
 function esc(s){ return (s==null?"":String(s)).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
 
 /* ===== 导航 ===== */
-var titles = {overview:"概览", clean:"一键清理", tune:"系统优化", apps:"应用卸载", repair:"系统修复", net:"网络修复", checks:"检测规则"};
+var titles = {overview:"概览", clean:"一键清理", tune:"系统优化", apps:"应用卸载", startup:"开机启动项", repair:"系统修复", net:"网络修复", checks:"检测规则"};
 var loaded = {};
 document.querySelectorAll(".navitem").forEach(function(btn){
   btn.addEventListener("click", function(){
@@ -1099,6 +1118,7 @@ function ensureView(v){
   if(v === "overview") ovStart(); else ovStop();
   if(v === "tune" && !loaded.tune){ loaded.tune = true; loadTune(); }
   if(v === "apps" && !loaded.apps){ loaded.apps = true; loadApps(); }
+  if(v === "startup" && !loaded.startup){ loaded.startup = true; loadStartup(); }
   if(v === "repair" && !loaded.repair){ loaded.repair = true; loadRepair(); }
   if(v === "net" && !loaded.net){ loaded.net = true; loadNet(); }
   /* 第一次进一键清理自动扫一遍；以后切回来只看上次结果，想更新就自己点「开始扫描」 */
@@ -2304,7 +2324,7 @@ function onDeps(d){
     h += '<div class="kv"><span>' + it.n + ' <i style="color:var(--dim);font-style:normal">' + it.d + '</i></span>' +
       (ok ? '<b style="color:var(--ok)">已就绪</b>' : '<b style="color:var(--warn)">自动补装中</b>') + '</div>';
   });
-  h += '<div class="kv"><span>软件版本</span><b>' + esc((S.sys && S.sys.version) || "1.5.52") + '</b></div>';
+  h += '<div class="kv"><span>软件版本</span><b>' + esc((S.sys && S.sys.version) || "1.5.53") + '</b></div>';
   box.innerHTML = h;
 }
 
@@ -2392,6 +2412,51 @@ var TIERS = [
 ];
 
 function twState(){ return S.tune; }
+/* ===== 开机启动项 ===== */
+var ST = { items: [], q: "" };
+function loadStartup(){
+  $("stList").innerHTML = '<div class="sk"><i></i><i></i><i></i><i></i></div>';
+  post({cmd:"startupList"});
+}
+function onStartupData(m){
+  ST.items = m.items || [];
+  var boot = m.boot || [];
+  var el = $("stBoot");
+  if(boot.length){
+    var last = boot[0], sum = 0;
+    boot.forEach(function(b){ sum += b.sec; });
+    var avg = Math.round(sum / boot.length);
+    el.innerHTML = '最近一次开机 <b>' + last.sec + ' 秒</b>（' + esc(last.t) + '），其中系统核心 ' + last.core + ' 秒 · 近 ' + boot.length + ' 次平均 <b>' + avg + ' 秒</b>';
+  } else {
+    el.textContent = m.bootNote || "没有可读的开机记录";
+  }
+  renderStartup();
+}
+function renderStartup(){
+  var q = (ST.q || "").toLowerCase();
+  var all = ST.items;
+  var list = all.filter(function(x){
+    return !q || ((x.name + " " + x.cmd).toLowerCase().indexOf(q) >= 0);
+  });
+  var off = all.filter(function(x){ return !x.on; }).length;
+  if(!list.length){
+    $("stList").innerHTML = '<div class="hint" style="padding:18px">没有匹配的启动项。</div>';
+    return;
+  }
+  $("stList").innerHTML = list.map(function(x){
+    var scope = x.scope === "user" ? "当前用户" : "所有用户";
+    return '<div class="strow">' +
+      '<div style="min-width:0;flex:1">' +
+        '<div class="stname">' + esc(x.name) + '<span class="sttag">' + esc(scope) + ' · ' + esc(x.src) + '</span></div>' +
+        '<div class="stcmd" title="' + esc(x.cmd) + '">' + esc(x.cmd) + '</div>' +
+      '</div>' +
+      '<button class="switch' + (x.on ? ' on' : '') + '" onclick="stToggle(\'' + x.id + '\',' + (x.on ? 'false' : 'true') + ')" title="' + (x.on ? '关闭自动启动' : '恢复自动启动') + '"></button>' +
+    '</div>';
+  }).join("") + '<div class="note" style="margin:10px 2px 0">共 ' + all.length + ' 项，已禁用 ' + off + ' 项。</div>';
+}
+function stFilter(v){ ST.q = v; renderStartup(); }
+function stToggle(id, on){ post({cmd:"startupToggle", id:id, on:on}); }
+
 function loadTune(){ post({cmd:"tweakList"}); }
 function reloadTweaks(){ if(loaded.tune) loadTune(); }
 
@@ -4003,6 +4068,11 @@ if(bridge){
       case "tweakDone": onTweakDone(m); break;
       case "restartExplorerDone": onRestartExplorerDone(m); break;
       case "appsList": onAppsList(m); break;
+      case "startupList": onStartupData(m); break;
+      case "startupResult":
+        if(m.ok){ toast(m.msg); loadStartup(); }
+        else tipModal("没有完成", '<div class="hint">' + esc(m.msg) + '</div>');
+        break;
       case "appsRec": onAppsRec(m); break;
       case "appOut": onAppOut(m); break;
       case "appDone": onAppDone(m); break;
